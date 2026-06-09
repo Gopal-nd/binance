@@ -1,0 +1,386 @@
+"""FastAPI server — REST API + SSE for the web dashboard.
+
+Provides endpoints for:
+- Account info, positions, orders
+- Manual trading (place/cancel orders, close positions)
+- Kill switch
+- Real-time streaming via Server-Sent Events
+- Chart data (klines)
+- Trade history and PnL
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+logger = logging.getLogger("bot.server")
+
+STATIC_DIR = Path(__file__).parent / "static"
+
+
+# ─── Request Models ──────────────────────────────────────────────────────
+
+class PlaceOrderRequest(BaseModel):
+    symbol: str
+    side: str  # "BUY" or "SELL"
+    order_type: str = "MARKET"  # "MARKET" or "LIMIT"
+    usdt_amount: float | None = None
+    quantity: float | None = None
+    price: float | None = None
+    stop_loss: float | None = None
+    take_profit: float | None = None
+
+
+class ClosePositionRequest(BaseModel):
+    symbol: str
+
+
+# ─── SSE Event Queue ─────────────────────────────────────────────────────
+
+class EventBroadcaster:
+    """Broadcasts events to all connected SSE clients."""
+
+    def __init__(self) -> None:
+        self._queues: list[asyncio.Queue] = []
+
+    def subscribe(self) -> asyncio.Queue:
+        q: asyncio.Queue = asyncio.Queue(maxsize=100)
+        self._queues.append(q)
+        return q
+
+    def unsubscribe(self, q: asyncio.Queue) -> None:
+        self._queues.remove(q)
+
+    async def broadcast(self, event: str, data: Any) -> None:
+        payload = json.dumps({"event": event, "data": data})
+        dead = []
+        for q in self._queues:
+            try:
+                q.put_nowait(payload)
+            except asyncio.QueueFull:
+                dead.append(q)
+        for q in dead:
+            self._queues.remove(q)
+
+    @property
+    def client_count(self) -> int:
+        return len(self._queues)
+
+
+# ─── Create App ──────────────────────────────────────────────────────────
+
+broadcaster = EventBroadcaster()
+
+
+def create_app(
+    exchange_client,
+    order_manager,
+    position_tracker,
+    risk_manager,
+    database,
+    ws_manager,
+) -> FastAPI:
+    """Create the FastAPI application with all routes."""
+
+    app = FastAPI(title="Binance Futures Bot", version="1.0.0")
+
+    # Serve static files
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+    # ─── Dashboard ───────────────────────────────────────────────────
+
+    @app.get("/", response_class=HTMLResponse)
+    async def dashboard():
+        """Serve the dashboard."""
+        index_path = STATIC_DIR / "index.html"
+        return HTMLResponse(content=index_path.read_text())
+
+    @app.get("/calculator", response_class=HTMLResponse)
+    async def calculator():
+        """Serve the calculator page."""
+        calc_path = STATIC_DIR / "calculator.html"
+        return HTMLResponse(content=calc_path.read_text())
+
+    # ─── Account Endpoints ───────────────────────────────────────────
+
+    @app.get("/api/account")
+    async def get_account():
+        """Get account info: balances, margins, etc."""
+        try:
+            account = await exchange_client.get_account()
+            # Extract key info
+            assets = account.get("assets", [])
+            usdt_asset = next(
+                (a for a in assets if a["asset"] == "USDT"), {}
+            )
+            return {
+                "totalWalletBalance": account.get("totalWalletBalance", "0"),
+                "totalUnrealizedProfit": account.get("totalUnrealizedProfit", "0"),
+                "totalMarginBalance": account.get("totalMarginBalance", "0"),
+                "availableBalance": account.get("availableBalance", "0"),
+                "totalPositionInitialMargin": account.get("totalPositionInitialMargin", "0"),
+                "usdt": {
+                    "walletBalance": usdt_asset.get("walletBalance", "0"),
+                    "availableBalance": usdt_asset.get("availableBalance", "0"),
+                    "unrealizedProfit": usdt_asset.get("unrealizedProfit", "0"),
+                },
+            }
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+    @app.get("/api/balance")
+    async def get_balance():
+        """Get USDT balance."""
+        try:
+            balances = await exchange_client.get_balance()
+            usdt = next((b for b in balances if b["asset"] == "USDT"), {})
+            return usdt
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+    # ─── Position Endpoints ──────────────────────────────────────────
+
+    @app.get("/api/positions")
+    async def get_positions():
+        """Get all positions (from tracker)."""
+        return {
+            "positions": [
+                p.to_dict() for p in position_tracker.get_open_positions()
+            ],
+            "totalUnrealizedPnl": round(position_tracker.total_unrealized_pnl, 4),
+        }
+
+    @app.get("/api/positions/refresh")
+    async def refresh_positions():
+        """Force refresh positions from Binance API."""
+        try:
+            data = await exchange_client.get_position_risk()
+            position_tracker.update_from_rest(data)
+            return {"positions": [p.to_dict() for p in position_tracker.get_open_positions()]}
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+    # ─── Order Endpoints ─────────────────────────────────────────────
+
+    @app.get("/api/orders")
+    async def get_orders():
+        """Get open orders from Binance."""
+        try:
+            orders = await exchange_client.get_open_orders()
+            return {"orders": orders}
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+    @app.post("/api/order")
+    async def place_order(req: PlaceOrderRequest):
+        """Place a new order via the dashboard."""
+        try:
+            if req.side.upper() == "BUY":
+                result = await order_manager.open_long(
+                    symbol=req.symbol,
+                    usdt_amount=req.usdt_amount,
+                    quantity=req.quantity,
+                    order_type=req.order_type,
+                    price=req.price,
+                    stop_loss=req.stop_loss,
+                    take_profit=req.take_profit,
+                )
+            else:
+                result = await order_manager.open_short(
+                    symbol=req.symbol,
+                    usdt_amount=req.usdt_amount,
+                    quantity=req.quantity,
+                    order_type=req.order_type,
+                    price=req.price,
+                    stop_loss=req.stop_loss,
+                    take_profit=req.take_profit,
+                )
+
+            # Broadcast update
+            await broadcaster.broadcast("order_placed", result)
+
+            # Refresh positions after order
+            asyncio.create_task(_refresh_positions_delayed())
+
+            return result
+        except Exception as e:
+            logger.exception("Order failed")
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.delete("/api/order/{symbol}/{order_id}")
+    async def cancel_order(symbol: str, order_id: int):
+        """Cancel a specific order."""
+        try:
+            result = await exchange_client.cancel_order(symbol, order_id=order_id)
+            await broadcaster.broadcast("order_cancelled", result)
+            return result
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @app.post("/api/close-position")
+    async def close_position(req: ClosePositionRequest):
+        """Close a position."""
+        try:
+            result = await order_manager.close_position(req.symbol)
+            await broadcaster.broadcast("position_closed", result)
+            asyncio.create_task(_refresh_positions_delayed())
+            return result
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    # ─── Kill Switch ─────────────────────────────────────────────────
+
+    @app.post("/api/kill-switch")
+    async def kill_switch():
+        """Emergency: close all positions and cancel all orders."""
+        try:
+            result = await order_manager.execute_kill_switch()
+            await broadcaster.broadcast("kill_switch", result)
+            asyncio.create_task(_refresh_positions_delayed())
+            return result
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+    @app.post("/api/kill-switch/deactivate")
+    async def deactivate_kill_switch():
+        """Deactivate the kill switch to resume trading."""
+        risk_manager.deactivate_kill_switch()
+        return {"status": "deactivated"}
+
+    # ─── Risk ────────────────────────────────────────────────────────
+
+    @app.get("/api/risk")
+    async def get_risk_status():
+        """Get current risk management status."""
+        return risk_manager.get_status()
+
+    # ─── Chart Data ──────────────────────────────────────────────────
+
+    @app.get("/api/klines/{symbol}")
+    async def get_klines(symbol: str, interval: str = "1h", limit: int = 100):
+        """Get candlestick data for charts."""
+        try:
+            klines = await exchange_client.get_klines(
+                symbol=symbol.upper(), interval=interval, limit=limit
+            )
+            # Format for lightweight-charts
+            formatted = []
+            for k in klines:
+                formatted.append({
+                    "time": k[0] // 1000,  # Convert ms to seconds
+                    "open": float(k[1]),
+                    "high": float(k[2]),
+                    "low": float(k[3]),
+                    "close": float(k[4]),
+                    "volume": float(k[5]),
+                })
+            return {"klines": formatted}
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+    # ─── Trade History & PnL ─────────────────────────────────────────
+
+    @app.get("/api/trades")
+    async def get_trade_history(limit: int = 50):
+        """Get trade history from database."""
+        trades = await database.get_recent_trades(limit)
+        return {"trades": trades}
+
+    @app.get("/api/pnl")
+    async def get_pnl():
+        """Get PnL summary."""
+        total = await database.get_total_pnl()
+        daily = await database.get_daily_pnl(30)
+        return {
+            "total": total,
+            "daily": daily,
+            "risk": risk_manager.get_status(),
+        }
+
+    # ─── Market Data ─────────────────────────────────────────────────
+
+    @app.get("/api/prices")
+    async def get_prices():
+        """Get current prices for all trading pairs."""
+        from config import settings
+        try:
+            prices = {}
+            for symbol in settings.pairs_list:
+                ticker = await exchange_client.get_ticker_price(symbol)
+                prices[symbol] = float(ticker["price"])
+            return {"prices": prices}
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+    @app.get("/api/config")
+    async def get_config():
+        """Get bot configuration (non-sensitive)."""
+        from config import settings
+        return {
+            "tradingMode": settings.trading_mode,
+            "pairs": settings.pairs_list,
+            "leverage": settings.default_leverage,
+            "maxPositionUsdt": settings.max_position_usdt,
+            "maxOpenPositions": settings.max_open_positions,
+        }
+
+    # ─── Server-Sent Events ──────────────────────────────────────────
+
+    @app.get("/api/stream")
+    async def sse_stream(request: Request):
+        """Real-time event stream for the dashboard."""
+
+        async def event_generator():
+            queue = broadcaster.subscribe()
+            try:
+                # Send initial connection event
+                yield f"data: {json.dumps({'event': 'connected', 'data': {}})}\n\n"
+
+                while True:
+                    # Check if client disconnected
+                    if await request.is_disconnected():
+                        break
+
+                    try:
+                        payload = await asyncio.wait_for(queue.get(), timeout=15)
+                        yield f"data: {payload}\n\n"
+                    except asyncio.TimeoutError:
+                        # Send keepalive
+                        yield f": keepalive\n\n"
+
+            finally:
+                broadcaster.unsubscribe(queue)
+
+        return StreamingResponse(
+            event_generator(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    # ─── Helpers ─────────────────────────────────────────────────────
+
+    async def _refresh_positions_delayed():
+        """Refresh positions after a short delay (let Binance process)."""
+        await asyncio.sleep(1)
+        try:
+            data = await exchange_client.get_position_risk()
+            position_tracker.update_from_rest(data)
+            positions = [p.to_dict() for p in position_tracker.get_open_positions()]
+            await broadcaster.broadcast("positions_update", positions)
+        except Exception:
+            logger.exception("Failed to refresh positions")
+
+    return app

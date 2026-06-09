@@ -1,0 +1,295 @@
+"""Main entry point for the Binance Futures Trading Bot.
+
+Initializes the exchange client, websocket manager, database,
+risk manager, position tracker, and orders manager, then starts the FastAPI server.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import sys
+from contextlib import asynccontextmanager
+
+import uvicorn
+from fastapi import FastAPI
+
+from config import settings
+from database.db import Database
+from exchange.client import BinanceClient
+from exchange.websocket import WebSocketManager
+from trading.position_tracker import PositionTracker
+from trading.risk_manager import RiskManager
+from trading.order_manager import OrderManager
+from server.app import create_app, broadcaster
+
+# ─── Setup Logging ──────────────────────────────────────────────────────────
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    handlers=[
+        logging.StreamHandler(sys.stdout)
+    ]
+)
+logger = logging.getLogger("bot.main")
+
+# ─── Global Bot Instances ───────────────────────────────────────────────────
+
+client = BinanceClient()
+database = Database()
+risk_manager = RiskManager()
+position_tracker = PositionTracker()
+ws_manager = WebSocketManager()
+order_manager = OrderManager(
+    client=client,
+    risk_manager=risk_manager,
+    position_tracker=position_tracker
+)
+
+# ─── WebSocket Callback Handlers ────────────────────────────────────────────
+
+async def on_mark_price(data: dict) -> None:
+    """Handle real-time mark price updates from Binance."""
+    symbol = data.get("s")
+    if not symbol:
+        return
+    price = float(data.get("p", 0))
+    position_tracker.update_mark_price(symbol, price)
+    
+    # Broadcast to SSE clients
+    await broadcaster.broadcast("price_update", {
+        "symbol": symbol,
+        "price": price,
+        "pnl": round(position_tracker.total_unrealized_pnl, 4)
+    })
+
+async def on_kline(data: dict) -> None:
+    """Handle candlestick update events."""
+    symbol = data.get("s")
+    k = data.get("k", {})
+    if not symbol or not k:
+        return
+    
+    await broadcaster.broadcast("kline_update", {
+        "symbol": symbol,
+        "time": k.get("t", 0) // 1000,
+        "open": float(k.get("o", 0)),
+        "high": float(k.get("h", 0)),
+        "low": float(k.get("l", 0)),
+        "close": float(k.get("c", 0)),
+        "volume": float(k.get("v", 0)),
+        "closed": k.get("x", False)
+    })
+
+async def on_order_trade_update(data: dict) -> None:
+    """Handle order updates / trade execution updates."""
+    o = data.get("o", {})
+    symbol = o.get("s")
+    if not symbol:
+        return
+        
+    side = o.get("S", "")
+    order_type = o.get("o", "")
+    status = o.get("X", "")
+    qty = float(o.get("q", 0))
+    price = float(o.get("p", 0))
+    avg_price = float(o.get("ap", 0))
+    stop_price = float(o.get("sp", 0))
+    order_id = o.get("i")
+    client_order_id = o.get("c")
+    pnl = float(o.get("rp", 0))
+    commission = float(o.get("n", 0))
+
+    logger.info(f"WS Order Update: {symbol} {side} {status} qty={qty} avgPrice={avg_price} PnL={pnl}")
+
+    # Log order to DB
+    await database.log_order(
+        symbol=symbol,
+        side=side,
+        order_type=order_type,
+        status=status,
+        quantity=qty,
+        price=price if price > 0 else avg_price,
+        stop_price=stop_price if stop_price > 0 else None,
+        order_id=order_id,
+        client_order_id=client_order_id
+    )
+
+    if status == "FILLED":
+        # Log trade to DB
+        await database.log_trade(
+            symbol=symbol,
+            side=side,
+            order_type=order_type,
+            quantity=qty,
+            price=avg_price,
+            realized_pnl=pnl,
+            commission=commission,
+            order_id=order_id,
+            client_order_id=client_order_id
+        )
+        if pnl != 0:
+            risk_manager.record_pnl(pnl)
+
+    # Broadcast update to web app
+    await broadcaster.broadcast("order_update", {
+        "symbol": symbol,
+        "orderId": order_id,
+        "status": status,
+        "side": side,
+        "qty": qty,
+        "price": avg_price if status == "FILLED" else price,
+    })
+
+async def on_account_update(data: dict) -> None:
+    """Handle balance and position margin updates."""
+    position_tracker.update_from_ws(data)
+    
+    # Broadcast positions list
+    positions = [p.to_dict() for p in position_tracker.get_open_positions()]
+    await broadcaster.broadcast("positions_update", positions)
+
+    # Find USDT balance updates
+    balances = data.get("a", {}).get("B", [])
+    usdt_bal = next((b for b in balances if b["a"] == "USDT"), None)
+    if usdt_bal:
+        await broadcaster.broadcast("balance_update", {
+            "walletBalance": float(usdt_bal["wb"]),
+            "availableBalance": float(usdt_bal["cw"]),
+        })
+
+async def on_listen_key_expired(data: dict) -> None:
+    """Handle listen key expiration by creating a new key and reconnecting user data stream."""
+    logger.warning("Listen key expired! Recreating listen key...")
+    try:
+        new_key = await client.create_listen_key()
+        
+        # Cancel the existing user data connection task
+        for task in list(ws_manager._tasks):
+            if task.get_name() == "ws-user-data":
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+                ws_manager._tasks.remove(task)
+                break
+        
+        # Close the connection
+        ws = ws_manager._connections.pop("user_data", None)
+        if ws:
+            await ws.close()
+            
+        # Re-subscribe with new key
+        await ws_manager.subscribe_user_data(new_key)
+        logger.info("Re-subscribed to user data stream with new listen key")
+    except Exception as e:
+        logger.error(f"Failed to recreate listen key: {e}")
+
+# ─── Lifespan Context Manager ───────────────────────────────────────────────
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # --- Startup ---
+    logger.info("Initializing DB and loading configurations...")
+    await database.initialize()
+    
+    # Sync time and get exchange metadata
+    await client.get_server_time()
+    await client.get_exchange_info()
+
+    # Pre-configure leverage and margin settings on Binance Futures
+    for symbol in settings.pairs_list:
+        try:
+            # Set leverage
+            await client.set_leverage(symbol, settings.default_leverage)
+            logger.info(f"Set leverage to {settings.default_leverage}x for {symbol}")
+            
+            # Set margin type
+            await client.set_margin_type(symbol, "CROSSED")
+            logger.info(f"Set margin type to CROSSED for {symbol}")
+        except Exception as e:
+            logger.error(f"Could not configure {symbol}: {e}")
+
+    # Fetch and synchronize active positions from Binance REST
+    try:
+        positions_data = await client.get_position_risk()
+        position_tracker.update_from_rest(positions_data)
+        logger.info(f"Synchronized positions: {len(position_tracker.get_open_positions())} open")
+    except Exception as e:
+        logger.exception("Failed to load initial position state from REST")
+
+    # Set up WebSocket Listen Key
+    listen_key = await client.create_listen_key()
+    logger.info("Created user data listen key")
+
+    # Hook up WebSocket callback events
+    ws_manager.on("markPrice", on_mark_price)
+    ws_manager.on("kline", on_kline)
+    ws_manager.on("ORDER_TRADE_UPDATE", on_order_trade_update)
+    ws_manager.on("ACCOUNT_UPDATE", on_account_update)
+    ws_manager.on("listenKeyExpired", on_listen_key_expired)
+
+    # Connect websockets
+    await ws_manager.subscribe_market_streams(settings.pairs_list)
+    await ws_manager.subscribe_user_data(listen_key)
+
+    # Start listen key keep-alive loop
+    async def keepalive_loop():
+        while True:
+            try:
+                await asyncio.sleep(1800) # every 30 minutes
+                await client.keepalive_listen_key()
+                logger.info("Listen key keepalive sent")
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                logger.error(f"Listen key keepalive failed: {e}")
+
+    keepalive_task = asyncio.create_task(keepalive_loop())
+
+    yield
+
+    # --- Shutdown ---
+    logger.info("Stopping WebSocket connections...")
+    keepalive_task.cancel()
+    await ws_manager.stop()
+    
+    # Release listen key
+    try:
+        await client.close_listen_key()
+        logger.info("Listen key closed")
+    except Exception as e:
+        logger.error(f"Error closing listen key: {e}")
+        
+    await client.close()
+    await database.close()
+    logger.info("Bot components closed successfully")
+
+# ─── App Setup ──────────────────────────────────────────────────────────────
+
+app = create_app(
+    exchange_client=client,
+    order_manager=order_manager,
+    position_tracker=position_tracker,
+    risk_manager=risk_manager,
+    database=database,
+    ws_manager=ws_manager
+)
+
+app.router.lifespan_context = lifespan
+
+# ─── Executable Entry ───────────────────────────────────────────────────────
+
+def main():
+    """Start uvicorn server."""
+    uvicorn.run(
+        app,
+        host=settings.host,
+        port=settings.port,
+        log_level="info"
+    )
+
+if __name__ == "__main__":
+    main()
