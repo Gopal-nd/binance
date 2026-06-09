@@ -27,12 +27,12 @@ class Settings(BaseSettings):
     # --- Risk Settings ---
     default_leverage: int = Field(default=20, ge=1, le=125)
     max_position_usdt: float = Field(default=100.0, ge=1)
-    max_open_positions: int = Field(default=5, ge=1)
+    max_open_positions: int = Field(default=25, ge=1)
     daily_loss_limit_usdt: float = Field(default=200.0, ge=1)
 
     # --- Strategy Settings ---
     auto_trading_enabled: bool = Field(default=False, description="Enable default automated strategy on startup")
-    timeframe: str = Field(default="15m", description="Candle timeframe for trading bots")
+    timeframe: str = Field(default="1m", description="Candle timeframe for trading bots")
 
     # --- Server ---
     host: str = Field(default="0.0.0.0")
@@ -73,3 +73,5 @@ class Settings(BaseSettings):
 
 # Singleton
 settings = Settings()
+
+#Note: Supported Binance timeframes include 1m, 3m, 5m, 15m, 30m, 1h, 2h, 4h, 6h, 8h, 12h, 1d.

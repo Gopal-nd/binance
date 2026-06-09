@@ -46,7 +46,9 @@ class Database:
                 order_id INTEGER,
                 client_order_id TEXT,
                 status TEXT DEFAULT 'FILLED',
-                strategy TEXT DEFAULT 'manual'
+                strategy TEXT DEFAULT 'manual',
+                stop_loss REAL DEFAULT 0.0,
+                take_profit REAL DEFAULT 0.0
             );
 
             CREATE TABLE IF NOT EXISTS orders (
@@ -86,6 +88,18 @@ class Database:
         # Database schema migrations
         try:
             await self._db.execute("ALTER TABLE trades ADD COLUMN strategy TEXT DEFAULT 'manual'")
+            await self._db.commit()
+        except Exception:
+            pass
+
+        try:
+            await self._db.execute("ALTER TABLE trades ADD COLUMN stop_loss REAL DEFAULT 0.0")
+            await self._db.commit()
+        except Exception:
+            pass
+
+        try:
+            await self._db.execute("ALTER TABLE trades ADD COLUMN take_profit REAL DEFAULT 0.0")
             await self._db.commit()
         except Exception:
             pass
@@ -150,16 +164,18 @@ class Database:
         order_id: int | None = None,
         client_order_id: str | None = None,
         strategy: str = 'manual',
+        stop_loss: float = 0.0,
+        take_profit: float = 0.0,
     ) -> None:
         """Log a filled trade."""
         now = datetime.now(timezone.utc).isoformat()
         await self._db.execute(
             """INSERT INTO trades
                (timestamp, symbol, side, order_type, quantity, price,
-                realized_pnl, commission, order_id, client_order_id, strategy)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                realized_pnl, commission, order_id, client_order_id, strategy, stop_loss, take_profit)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (now, symbol, side, order_type, quantity, price,
-             realized_pnl, commission, order_id, client_order_id, strategy),
+             realized_pnl, commission, order_id, client_order_id, strategy, stop_loss, take_profit),
         )
         await self._db.commit()
 
@@ -257,33 +273,43 @@ class Database:
         return [dict(row) for row in rows]
 
     async def get_strategy_performance(self, strategy: str) -> dict:
-        """Get performance statistics for a specific strategy."""
+        """Get performance statistics for a specific strategy.
+        
+        Counts only closed (exit) trades that have realized PnL.
+        Entry trades (realized_pnl=0) are excluded from win/loss counts.
+        """
         cursor = await self._db.execute(
             """SELECT 
                  COALESCE(SUM(realized_pnl), 0) as total_pnl,
                  COALESCE(SUM(commission), 0) as total_commission,
-                 COUNT(*) as total_trades,
-                 SUM(CASE WHEN realized_pnl > 0 THEN 1 ELSE 0 END) as win_count
+                 COUNT(*) as closed_trades,
+                 SUM(CASE WHEN realized_pnl > 0 THEN 1 ELSE 0 END) as win_count,
+                 SUM(CASE WHEN realized_pnl < 0 THEN 1 ELSE 0 END) as loss_count
                FROM trades 
                WHERE strategy = ? AND realized_pnl != 0""",
             (strategy,),
         )
         row = await cursor.fetchone()
-        if not row or row["total_trades"] == 0:
+        if not row or row["closed_trades"] == 0:
             return {
                 "total_pnl": 0.0,
                 "total_commission": 0.0,
                 "total_trades": 0,
+                "win_count": 0,
+                "loss_count": 0,
                 "win_rate": 0.0,
             }
         
-        total_trades = row["total_trades"]
+        closed_trades = row["closed_trades"]
         win_count = row["win_count"] or 0
-        win_rate = (win_count / total_trades) * 100 if total_trades > 0 else 0.0
+        loss_count = row["loss_count"] or 0
+        win_rate = (win_count / closed_trades) * 100 if closed_trades > 0 else 0.0
         
         return {
             "total_pnl": round(row["total_pnl"], 4),
             "total_commission": round(row["total_commission"], 4),
-            "total_trades": total_trades,
+            "total_trades": closed_trades,
+            "win_count": win_count,
+            "loss_count": loss_count,
             "win_rate": round(win_rate, 2),
         }

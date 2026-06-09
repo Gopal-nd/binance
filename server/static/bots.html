@@ -76,10 +76,7 @@
                 <label class="text-[10px] font-bold uppercase tracking-wider text-gray-400">Select Active Crypto Asset</label>
                 <div class="flex items-center gap-3">
                     <select id="asset-selector" class="px-3 py-2 bg-bgTertiary border border-borderLight rounded-md text-white font-mono text-sm outline-none focus:border-accentGold transition-colors" onchange="onAssetSelectorChange(this.value)">
-                        <option value="SOLUSDT">SOL / USDT</option>
-                        <option value="BTCUSDT">BTC / USDT</option>
-                        <option value="BNBUSDT">BNB / USDT</option>
-                        <option value="ETHUSDT">ETH / USDT</option>
+                        <!-- Populated dynamically -->
                     </select>
                     <div id="live-asset-ticker" class="text-sm font-mono text-gray-400 bg-bgPrimary px-3 py-2 rounded-md border border-borderLight flex items-center gap-2">
                         <span class="text-gray-500">Live Price:</span>
@@ -122,6 +119,9 @@
                         <span id="win-EMA_RSI_TREND" class="font-mono font-bold text-gray-300">0.00%</span>
                     </div>
                 </div>
+                <!-- Active Positions List on Card -->
+                <div id="card-pos-list-EMA_RSI_TREND" class="hidden border-b border-borderLight/40 pb-3 mb-3 text-[11px] flex flex-col gap-1.5">
+                </div>
                 <!-- Indicators -->
                 <div class="flex flex-col gap-1.5 text-xs text-gray-400 font-mono mb-6">
                     <div class="flex justify-between">
@@ -131,6 +131,16 @@
                     <div class="flex justify-between">
                         <span>RSI(14):</span>
                         <span id="ind-rsi-EMA_RSI_TREND" class="text-white">--</span>
+                    </div>
+                    <div class="border-t border-borderLight/40 pt-2.5 mt-2 flex flex-col gap-1 text-[10px]">
+                        <div class="flex justify-between">
+                            <span class="text-gray-400">Stop-Loss (SL):</span>
+                            <span class="text-accentGold font-bold">5-Candle Swing (0.5% - 3.0%)</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-gray-400">Target (TP):</span>
+                            <span class="text-binanceGreen font-bold">2x SL Distance (1:2 R:R)</span>
+                        </div>
                     </div>
                 </div>
                 <!-- Control button -->
@@ -159,6 +169,9 @@
                         <span id="win-BB_RSI_REVERSION" class="font-mono font-bold text-gray-300">0.00%</span>
                     </div>
                 </div>
+                <!-- Active Positions List on Card -->
+                <div id="card-pos-list-BB_RSI_REVERSION" class="hidden border-b border-borderLight/40 pb-3 mb-3 text-[11px] flex flex-col gap-1.5">
+                </div>
                 <!-- Indicators -->
                 <div class="flex flex-col gap-1.5 text-xs text-gray-400 font-mono mb-6">
                     <div class="flex justify-between">
@@ -168,6 +181,16 @@
                     <div class="flex justify-between">
                         <span>RSI(14):</span>
                         <span id="ind-rsi-BB_RSI_REVERSION" class="text-white">--</span>
+                    </div>
+                    <div class="border-t border-borderLight/40 pt-2.5 mt-2 flex flex-col gap-1 text-[10px]">
+                        <div class="flex justify-between">
+                            <span class="text-gray-400">Stop-Loss (SL):</span>
+                            <span class="text-accentGold font-bold">Fixed 1.5% (-30% ROE @20x)</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-gray-400">Target (TP):</span>
+                            <span class="text-binanceGreen font-bold">Fixed 3.0% (+60% ROE @20x)</span>
+                        </div>
                     </div>
                 </div>
                 <!-- Control button -->
@@ -196,6 +219,9 @@
                         <span id="win-SUPERTREND_MACD" class="font-mono font-bold text-gray-300">0.00%</span>
                     </div>
                 </div>
+                <!-- Active Positions List on Card -->
+                <div id="card-pos-list-SUPERTREND_MACD" class="hidden border-b border-borderLight/40 pb-3 mb-3 text-[11px] flex flex-col gap-1.5">
+                </div>
                 <!-- Indicators -->
                 <div class="flex flex-col gap-1.5 text-xs text-gray-400 font-mono mb-6">
                     <div class="flex justify-between">
@@ -205,6 +231,16 @@
                     <div class="flex justify-between">
                         <span>MACD Histogram:</span>
                         <span id="ind-macd-SUPERTREND_MACD" class="text-white">--</span>
+                    </div>
+                    <div class="border-t border-borderLight/40 pt-2.5 mt-2 flex flex-col gap-1 text-[10px]">
+                        <div class="flex justify-between">
+                            <span class="text-gray-400">Stop-Loss (SL):</span>
+                            <span class="text-accentGold font-bold">Supertrend Line (0.5% - 3.0%)</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-gray-400">Target (TP):</span>
+                            <span class="text-binanceGreen font-bold">2x SL Distance (1:2 R:R)</span>
+                        </div>
                     </div>
                 </div>
                 <!-- Control button -->
@@ -247,6 +283,20 @@
 
                 <!-- Right Column: Settings & Stats -->
                 <div class="flex flex-col gap-4">
+                    <!-- Active Positions Details Box -->
+                    <div id="details-pos-box" class="bg-bgPrimary/40 border border-borderLight/60 rounded-xl p-5 flex flex-col gap-3">
+                        <div class="flex items-center justify-between border-b border-borderLight/40 pb-2">
+                            <span class="text-xs font-bold uppercase tracking-wider text-gray-400">Active Positions</span>
+                            <span id="details-pos-count" class="px-1.5 py-0.5 text-[9px] font-bold rounded uppercase border bg-gray-500/10 text-gray-400 border-gray-400/20">0</span>
+                        </div>
+                        <div id="details-pos-list" class="flex flex-col gap-4">
+                            <!-- Dynamically populated positions list -->
+                        </div>
+                        <div id="details-pos-empty" class="text-center py-2 text-xs text-gray-400 italic">
+                            No open positions for this strategy.
+                        </div>
+                    </div>
+
                     <!-- Allocation Settings -->
                     <div class="bg-bgPrimary/40 border border-borderLight/60 rounded-xl p-5 flex flex-col gap-3">
                         <div class="flex items-center justify-between">
@@ -276,7 +326,14 @@
                         </div>
                         <div class="bg-bgPrimary/60 border border-borderLight/60 rounded-lg p-3.5">
                             <span class="text-[10px] text-gray-400 font-semibold uppercase tracking-wider block">Closed Trades</span>
-                            <span id="stat-trades" class="text-base font-bold font-mono text-gray-300 mt-0.5 block">0</span>
+                            <div class="flex items-center gap-2 mt-0.5">
+                                <span id="stat-trades" class="text-base font-bold font-mono text-gray-300">0</span>
+                                <span class="flex items-center gap-1 text-[10px]">
+                                    <span id="stat-wins" class="text-binanceGreen font-bold">0W</span>
+                                    <span class="text-gray-500">/</span>
+                                    <span id="stat-losses" class="text-binanceRed font-bold">0L</span>
+                                </span>
+                            </div>
                         </div>
                         <div class="bg-bgPrimary/60 border border-borderLight/60 rounded-lg p-3.5">
                             <span class="text-[10px] text-gray-400 font-semibold uppercase tracking-wider block">Est. Fees</span>
@@ -303,10 +360,13 @@
                         <tr class="text-gray-400 border-b border-borderLight/40">
                             <th class="py-2.5 font-semibold">Time</th>
                             <th class="py-2.5 font-semibold">Symbol</th>
-                            <th class="py-2.5 font-semibold">Side</th>
                             <th class="py-2.5 font-semibold">Type</th>
+                            <th class="py-2.5 font-semibold">Side</th>
+                            <th class="py-2.5 font-semibold">Order</th>
                             <th class="py-2.5 font-semibold">Quantity</th>
                             <th class="py-2.5 font-semibold">Exec Price</th>
+                            <th class="py-2.5 font-semibold text-accentGold">Stop-Loss</th>
+                            <th class="py-2.5 font-semibold text-binanceGreen">Target (TP)</th>
                             <th class="py-2.5 font-semibold text-right">Realized PnL</th>
                         </tr>
                     </thead>
@@ -329,13 +389,20 @@
         let currentAsset = 'SOLUSDT';
         let botsState = [];
         let sseSource = null;
-        let livePrices = { 'SOLUSDT': 0.0, 'BTCUSDT': 0.0, 'BNBUSDT': 0.0, 'ETHUSDT': 0.0 };
+        let livePrices = {};
+        let config = {};
 
         const MIN_QTYS = {
             'SOLUSDT': 0.1,
             'BTCUSDT': 0.001,
             'BNBUSDT': 0.01,
-            'ETHUSDT': 0.001
+            'ETHUSDT': 0.001,
+            'ZECUSDT': 0.01,
+            'HYPEUSDT': 0.1,
+            'XRPUSDT': 1.0,
+            'WLDUSDT': 0.1,
+            'DOGEUSDT': 1.0,
+            'SUIUSDT': 0.1
         };
 
         const STRATEGY_DETAILS = {
@@ -371,7 +438,48 @@
             }
         };
 
+        async function loadConfig() {
+            try {
+                const response = await fetch('/api/config');
+                config = await response.json();
+                
+                // Populate asset dropdown
+                const assetSelect = document.getElementById('asset-selector');
+                assetSelect.innerHTML = '';
+                
+                // Add ALL option
+                const optAll = document.createElement('option');
+                optAll.value = 'ALL';
+                optAll.innerText = 'ALL Assets';
+                assetSelect.appendChild(optAll);
+                
+                config.pairs.forEach(symbol => {
+                    const opt = document.createElement('option');
+                    opt.value = symbol;
+                    opt.innerText = `${symbol.replace('USDT', '')} / USDT`;
+                    assetSelect.appendChild(opt);
+                    
+                    // Initialize livePrices if not already present
+                    if (!(symbol in livePrices)) {
+                        livePrices[symbol] = 0.0;
+                    }
+                });
+                
+                // Set default to ALL Assets
+                currentAsset = 'ALL';
+                assetSelect.value = currentAsset;
+                
+                // Update card asset labels
+                document.querySelectorAll('.card-asset-label').forEach(el => {
+                    el.innerText = 'ALL';
+                });
+            } catch (error) {
+                console.error("Failed to load configuration", error);
+            }
+        }
+
         document.addEventListener('DOMContentLoaded', async () => {
+            await loadConfig();
             await loadBotsData();
             selectStrategy(currentStrategy);
             initSSE();
@@ -394,14 +502,24 @@
             currentAsset = val;
             
             // Update asset labels on cards
-            const shortName = val.replace('USDT', '');
+            const shortName = val === 'ALL' ? 'ALL' : val.replace('USDT', '');
             document.querySelectorAll('.card-asset-label').forEach(el => {
                 el.innerText = shortName;
             });
 
             // Update live ticker display
-            const price = livePrices[currentAsset] || 0.0;
-            document.getElementById('live-asset-price').innerText = formatCurrency(price);
+            if (val === 'ALL') {
+                document.getElementById('live-asset-price').innerText = 'N/A';
+                document.getElementById('live-asset-ticker').classList.add('opacity-50');
+            } else {
+                document.getElementById('live-asset-ticker').classList.remove('opacity-50');
+                const price = livePrices[currentAsset] || 0.0;
+                if (price > 0) {
+                    document.getElementById('live-asset-price').innerText = formatCurrency(price);
+                } else {
+                    document.getElementById('live-asset-price').innerText = 'Loading...';
+                }
+            }
 
             updateUIState();
             selectStrategy(currentStrategy);
@@ -455,11 +573,17 @@
                 document.getElementById('stat-pnl').className = `text-base font-bold font-mono mt-0.5 block ${bot.performance.total_pnl >= 0 ? 'text-binanceGreen' : 'text-binanceRed'}`;
 
                 document.getElementById('stat-win').innerText = `${bot.performance.win_rate.toFixed(2)}%`;
+                document.getElementById('stat-win').className = `text-base font-bold font-mono mt-0.5 block ${bot.performance.win_rate >= 50 ? 'text-binanceGreen' : 'text-binanceRed'}`;
                 document.getElementById('stat-trades').innerText = bot.performance.total_trades;
+                document.getElementById('stat-wins').innerText = `${bot.performance.win_count || 0}W`;
+                document.getElementById('stat-losses').innerText = `${bot.performance.loss_count || 0}L`;
                 document.getElementById('stat-fees').innerText = '--'; // Calculated in trades detail
 
                 // Update Allocation Input Field
                 document.getElementById('strat-allocation-input').value = bot.allocation;
+
+                // Update active position display
+                updateActivePositionDisplay(bot);
             }
 
             // Update Strategy Explanation Texts
@@ -513,8 +637,103 @@
                     winEl.innerText = `${bot.performance.win_rate.toFixed(2)}%`;
                 }
 
+                // Update active positions list on the card
+                const cardPosList = document.getElementById(`card-pos-list-${bot.name}`);
+                if (cardPosList) {
+                    const positions = bot.active_positions || [];
+                    const openPositions = positions.filter(p => p.isOpen);
+                    
+                    if (openPositions.length > 0) {
+                        cardPosList.classList.remove('hidden');
+                        cardPosList.innerHTML = '';
+                        
+                        openPositions.forEach(pos => {
+                            const sideColor = pos.side === 'LONG' ? 'text-binanceGreen' : 'text-binanceRed';
+                            const row = document.createElement('div');
+                            row.className = 'flex flex-col border-b border-borderLight/20 pb-1.5 last:border-0 last:pb-0';
+                            row.innerHTML = `
+                                <div class="flex justify-between items-center text-gray-400 mb-0.5">
+                                    <span>Active Position:</span>
+                                    <span class="font-bold text-white"><span class="${sideColor}">${pos.side}</span> ${pos.quantity} ${pos.symbol.replace('USDT', '')}</span>
+                                </div>
+                                <div class="flex justify-between text-[10px] text-gray-500">
+                                    <span>SL / TP:</span>
+                                    <span>
+                                        <span class="text-accentGold font-mono font-bold">${pos.stopLoss > 0 ? formatCurrency(pos.stopLoss) : '--'}</span>
+                                        <span class="text-gray-500">/</span>
+                                        <span class="text-binanceGreen font-mono font-bold">${pos.takeProfit > 0 ? formatCurrency(pos.takeProfit) : '--'}</span>
+                                    </span>
+                                </div>
+                            `;
+                            cardPosList.appendChild(row);
+                        });
+                    } else {
+                        cardPosList.classList.add('hidden');
+                        cardPosList.innerHTML = '';
+                    }
+                }
+
                 // Update live indicator displays
                 updateLiveIndicatorLabels(bot);
+            });
+        }
+
+        // Update active position display details in details box
+        function updateActivePositionDisplay(bot) {
+            const listDiv = document.getElementById('details-pos-list');
+            const emptyDiv = document.getElementById('details-pos-empty');
+            const countBadge = document.getElementById('details-pos-count');
+            
+            const positions = bot ? (bot.active_positions || []) : [];
+            const openPositions = positions.filter(p => p.isOpen);
+            
+            countBadge.innerText = openPositions.length;
+            
+            if (openPositions.length === 0) {
+                listDiv.innerHTML = '';
+                emptyDiv.classList.remove('hidden');
+                return;
+            }
+            
+            emptyDiv.classList.add('hidden');
+            listDiv.innerHTML = '';
+            
+            openPositions.forEach(pos => {
+                const sideColor = pos.side === 'LONG' ? 'text-binanceGreen' : 'text-binanceRed';
+                const pnlVal = parseFloat(pos.unrealizedPnl);
+                const pnlColor = pnlVal >= 0 ? 'text-binanceGreen' : 'text-binanceRed';
+                
+                const posItem = document.createElement('div');
+                posItem.className = 'flex flex-col gap-2 text-xs border-b border-borderLight/30 pb-3 last:border-0 last:pb-0';
+                posItem.innerHTML = `
+                    <div class="flex justify-between items-center mb-1">
+                        <span class="text-gray-400 font-semibold">Asset & Size:</span>
+                        <span class="font-bold text-white"><span class="${sideColor}">${pos.side}</span> ${pos.quantity} ${pos.symbol}</span>
+                    </div>
+                    <div class="flex justify-between font-mono">
+                        <span class="text-gray-400">Entry Price:</span>
+                        <span class="text-white">${formatCurrency(pos.entryPrice)}</span>
+                    </div>
+                    <div class="flex justify-between font-mono">
+                        <span class="text-gray-400">Mark Price:</span>
+                        <span class="text-white">${formatCurrency(pos.markPrice)}</span>
+                    </div>
+                    <div class="flex justify-between font-mono">
+                        <span class="text-gray-400">Unrealized PnL:</span>
+                        <span class="${pnlColor} font-bold">${pnlVal >= 0 ? '+' : ''}${formatCurrency(pnlVal)} (${pos.pnlPercent >= 0 ? '+' : ''}${pos.pnlPercent}%)</span>
+                    </div>
+                    <div class="border-t border-borderLight/40 pt-2 flex flex-col gap-1.5">
+                        <div class="flex justify-between font-mono">
+                            <span class="text-gray-400">Stop-Loss (SL):</span>
+                            <span class="text-accentGold font-bold">${pos.stopLoss > 0 ? formatCurrency(pos.stopLoss) : '--'}</span>
+                        </div>
+                        <div class="flex justify-between font-mono">
+                            <span class="text-gray-400">Target (TP):</span>
+                            <span class="text-binanceGreen font-bold">${pos.takeProfit > 0 ? formatCurrency(pos.takeProfit) : '--'}</span>
+                        </div>
+                    </div>
+                `;
+                listDiv.appendChild(posItem);
             });
         }
 
@@ -600,7 +819,7 @@
                 if (trades.length === 0) {
                     tbody.innerHTML = `
                         <tr class="empty-row text-center text-gray-500 italic">
-                            <td colspan="7" class="py-8">No automated trades registered for this bot on ${currentAsset} yet.</td>
+                            <td colspan="10" class="py-8">No automated trades registered for this bot on ${currentAsset} yet.</td>
                         </tr>
                     `;
                     document.getElementById('stat-fees').innerText = '$0.00';
@@ -611,22 +830,46 @@
                 let totalFees = 0.0;
                 trades.forEach(trade => {
                     const row = document.createElement('tr');
-                    row.className = 'border-b border-borderLight/30 hover:bg-bgTertiary/20 transition-colors';
-                    const timestamp = new Date(trade.timestamp).toLocaleTimeString();
                     const pnl = parseFloat(trade.realized_pnl || 0);
-                    const pnlClass = pnl > 0 ? 'text-binanceGreen' : (pnl < 0 ? 'text-binanceRed' : 'text-gray-300');
-                    const pnlText = pnl !== 0 ? (pnl >= 0 ? '+' : '') + formatCurrency(pnl) : '--';
+                    const isExit = pnl !== 0;  // Exit orders have realized PnL
+                    const isWin = pnl > 0;
+                    const isLoss = pnl < 0;
+
+                    // Row styling: exits are highlighted (green/red tint), entries are greyed
+                    let rowClass = 'border-b border-borderLight/30 transition-colors ';
+                    if (isExit && isWin) {
+                        rowClass += 'bg-binanceGreen/5 hover:bg-binanceGreen/10';
+                    } else if (isExit && isLoss) {
+                        rowClass += 'bg-binanceRed/5 hover:bg-binanceRed/10';
+                    } else {
+                        rowClass += 'opacity-50 hover:opacity-75 hover:bg-bgTertiary/20'; // Entry orders greyed
+                    }
+                    row.className = rowClass;
+
+                    const timestamp = new Date(trade.timestamp).toLocaleString('en-US', { 
+                        month: 'short', day: 'numeric', 
+                        hour: '2-digit', minute: '2-digit' 
+                    });
+                    const pnlClass = isWin ? 'text-binanceGreen font-bold' : (isLoss ? 'text-binanceRed font-bold' : 'text-gray-500');
+                    const pnlText = isExit ? (pnl >= 0 ? '+' : '') + formatCurrency(pnl) : '--';
+                    
+                    const tradeBadge = isExit 
+                        ? `<span class="px-1.5 py-0.5 text-[9px] font-bold rounded ${isWin ? 'bg-binanceGreen/20 text-binanceGreen' : 'bg-binanceRed/20 text-binanceRed'} uppercase">${isWin ? 'WIN' : 'LOSS'}</span>`
+                        : `<span class="px-1.5 py-0.5 text-[9px] font-bold rounded bg-blue-500/20 text-blue-400 uppercase">ENTRY</span>`;
                     
                     totalFees += parseFloat(trade.commission || 0);
 
                     row.innerHTML = `
-                        <td class="py-2.5 font-mono">${timestamp}</td>
-                        <td class="py-2.5 font-bold">${trade.symbol}</td>
-                        <td class="py-2.5"><span class="${trade.side === 'BUY' ? 'text-binanceGreen' : 'text-binanceRed'}">${trade.side}</span></td>
-                        <td class="py-2.5">${trade.order_type}</td>
-                        <td class="py-2.5 font-mono">${trade.quantity}</td>
-                        <td class="py-2.5 font-mono">${formatCurrency(trade.price)}</td>
-                        <td class="py-2.5 text-right font-mono ${pnlClass}">${pnlText}</td>
+                        <td class="py-2 font-mono text-xs text-gray-400">${timestamp}</td>
+                        <td class="py-2 font-bold">${trade.symbol}</td>
+                        <td class="py-2">${tradeBadge}</td>
+                        <td class="py-2"><span class="${trade.side === 'BUY' ? 'text-binanceGreen' : 'text-binanceRed'} font-semibold">${trade.side}</span></td>
+                        <td class="py-2">${trade.order_type}</td>
+                        <td class="py-2 font-mono">${trade.quantity}</td>
+                        <td class="py-2 font-mono">${formatCurrency(trade.price)}</td>
+                        <td class="py-2 font-mono text-accentGold">${trade.stop_loss > 0 ? formatCurrency(trade.stop_loss) : '--'}</td>
+                        <td class="py-2 font-mono text-binanceGreen">${trade.take_profit > 0 ? formatCurrency(trade.take_profit) : '--'}</td>
+                        <td class="py-2 text-right font-mono ${pnlClass}">${pnlText}</td>
                     `;
                     tbody.appendChild(row);
                 });
@@ -660,6 +903,38 @@
                         document.getElementById('live-asset-price').innerText = formatCurrency(data.price);
                         updateMinEntryDisplay();
                     }
+                    
+                    // Real-time PnL/Mark Price updates for active positions
+                    const currentBot = botsState.find(b => b.name === currentStrategy);
+                    if (currentBot && currentBot.active_positions) {
+                        let updated = false;
+                        currentBot.active_positions.forEach(pos => {
+                            if (pos.isOpen && pos.symbol === data.symbol) {
+                                pos.markPrice = parseFloat(data.price);
+                                
+                                const qty = parseFloat(pos.quantity);
+                                const entry = parseFloat(pos.entryPrice);
+                                const mark = parseFloat(data.price);
+                                const lev = parseFloat(pos.leverage) || 20;
+                                let pnl = 0.0;
+                                if (pos.side === 'LONG') {
+                                    pnl = (mark - entry) * qty;
+                                } else {
+                                    pnl = (entry - mark) * qty;
+                                }
+                                pos.unrealizedPnl = pnl;
+                                
+                                // ROE % = (unrealized PnL / margin used) * 100
+                                // margin = notional / leverage = (entry * qty) / leverage
+                                const margin = (entry * qty) / lev;
+                                pos.pnlPercent = margin > 0 ? ((pnl / margin) * 100).toFixed(2) : '0.00';
+                                updated = true;
+                            }
+                        });
+                        if (updated) {
+                            updateActivePositionDisplay(currentBot);
+                        }
+                    }
                     break;
 
                 case 'strategy_toggle':
@@ -691,9 +966,15 @@
                     // refresh current details if indicators change
                     const activeBot = botsState.find(b => b.name === currentStrategy);
                     if (activeBot) {
-                        document.getElementById('stat-pnl').innerText = formatCurrency(activeBot.performance.total_pnl);
-                        document.getElementById('stat-win').innerText = `${activeBot.performance.win_rate.toFixed(2)}%`;
-                        document.getElementById('stat-trades').innerText = activeBot.performance.total_trades;
+                        const perf = activeBot.performance;
+                        document.getElementById('stat-pnl').innerText = formatCurrency(perf.total_pnl);
+                        document.getElementById('stat-pnl').className = `text-base font-bold font-mono mt-0.5 block ${perf.total_pnl >= 0 ? 'text-binanceGreen' : 'text-binanceRed'}`;
+                        document.getElementById('stat-win').innerText = `${perf.win_rate.toFixed(2)}%`;
+                        document.getElementById('stat-win').className = `text-base font-bold font-mono mt-0.5 block ${perf.win_rate >= 50 ? 'text-binanceGreen' : 'text-binanceRed'}`;
+                        document.getElementById('stat-trades').innerText = perf.total_trades;
+                        document.getElementById('stat-wins').innerText = `${perf.win_count || 0}W`;
+                        document.getElementById('stat-losses').innerText = `${perf.loss_count || 0}L`;
+                        updateActivePositionDisplay(activeBot);
                     }
                     break;
                     
@@ -701,6 +982,16 @@
                     // Refresh trades logs and stats on new order execution
                     showToast(`Alert: Trade updated for ${data.symbol}`, 'info');
                     loadBotsData().then(() => selectStrategy(currentStrategy));
+                    break;
+
+                case 'positions_update':
+                    // Refresh bots data to pick up new positions or closed positions
+                    loadBotsData().then(() => {
+                        const activeBot = botsState.find(b => b.name === currentStrategy);
+                        if (activeBot) {
+                            updateActivePositionDisplay(activeBot);
+                        }
+                    });
                     break;
             }
         }

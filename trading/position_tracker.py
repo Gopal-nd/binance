@@ -28,6 +28,9 @@ class Position:
     isolated_margin: float = 0.0
     liquidation_price: float = 0.0
     notional: float = 0.0
+    strategy: str = "manual"  # Track which strategy owns this position
+    stop_loss: float = 0.0
+    take_profit: float = 0.0
 
     @property
     def is_open(self) -> bool:
@@ -58,6 +61,9 @@ class Position:
             "liquidationPrice": self.liquidation_price,
             "notional": round(self.notional, 2),
             "isOpen": self.is_open,
+            "strategy": self.strategy,
+            "stopLoss": self.stop_loss,
+            "takeProfit": self.take_profit,
         }
 
 
@@ -66,12 +72,32 @@ class PositionTracker:
 
     def __init__(self) -> None:
         self._positions: dict[str, Position] = {}
+        # Pending SL/TP values set before Binance confirms the position
+        self._pending_sl_tp: dict[str, tuple[float, float]] = {}  # symbol -> (sl, tp)
+
+    def set_pending_sl_tp(self, symbol: str, stop_loss: float, take_profit: float) -> None:
+        """Store pending SL/TP for a symbol before the position is confirmed."""
+        self._pending_sl_tp[symbol] = (stop_loss, take_profit)
 
     def update_from_rest(self, position_data: list[dict]) -> None:
         """Update positions from REST API response (positionRisk)."""
         for p in position_data:
             symbol = p["symbol"]
             qty = float(p.get("positionAmt", 0))
+            # Preserve strategy, stop_loss and take_profit if position is still open
+            existing = self._positions.get(symbol)
+            strategy = existing.strategy if (existing and existing.is_open and qty != 0) else "manual"
+            stop_loss = existing.stop_loss if (existing and existing.is_open and qty != 0) else 0.0
+            take_profit = existing.take_profit if (existing and existing.is_open and qty != 0) else 0.0
+
+            # Apply pending SL/TP if available (set right after placing an order)
+            if qty != 0 and symbol in self._pending_sl_tp:
+                pending_sl, pending_tp = self._pending_sl_tp.pop(symbol)
+                if stop_loss == 0.0:
+                    stop_loss = pending_sl
+                if take_profit == 0.0:
+                    take_profit = pending_tp
+
             pos = Position(
                 symbol=symbol,
                 side="LONG" if qty > 0 else ("SHORT" if qty < 0 else ""),
@@ -84,6 +110,9 @@ class PositionTracker:
                 isolated_margin=float(p.get("isolatedMargin", 0)),
                 liquidation_price=float(p.get("liquidationPrice", 0)),
                 notional=float(p.get("notional", 0)),
+                strategy=strategy,
+                stop_loss=stop_loss,
+                take_profit=take_profit,
             )
             self._positions[symbol] = pos
 
@@ -98,6 +127,19 @@ class PositionTracker:
             pos.side = "LONG" if qty > 0 else ("SHORT" if qty < 0 else "")
             pos.entry_price = float(p.get("ep", pos.entry_price))
             pos.unrealized_pnl = float(p.get("up", 0))
+            if pos.is_open:
+                # Apply pending SL/TP if no values assigned yet
+                if symbol in self._pending_sl_tp:
+                    pending_sl, pending_tp = self._pending_sl_tp.pop(symbol)
+                    if pos.stop_loss == 0.0:
+                        pos.stop_loss = pending_sl
+                    if pos.take_profit == 0.0:
+                        pos.take_profit = pending_tp
+            else:
+                pos.strategy = "manual"  # Reset strategy when position is closed
+                pos.stop_loss = 0.0
+                pos.take_profit = 0.0
+                self._pending_sl_tp.pop(symbol, None)  # Clear pending if position closed
             self._positions[symbol] = pos
 
     def update_mark_price(self, symbol: str, mark_price: float) -> None:

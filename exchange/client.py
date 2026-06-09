@@ -274,56 +274,93 @@ class BinanceClient:
         new_client_order_id: str | None = None,
         position_side: str = "BOTH",
     ) -> dict[str, Any]:
-        """Place a new order.
+        """Place a new order (standard or conditional algo order)."""
+        is_algo = order_type in ["STOP_MARKET", "TAKE_PROFIT_MARKET", "STOP", "TAKE_PROFIT", "TRAILING_STOP_MARKET"]
+        
+        if is_algo:
+            # Route to /fapi/v1/algoOrder
+            params: dict[str, Any] = {
+                "symbol": symbol,
+                "side": side,
+                "algoType": "CONDITIONAL",
+                "type": order_type,
+                "positionSide": position_side,
+            }
+            
+            if stop_price is not None:
+                price_precision = self.get_price_precision(symbol)
+                params["triggerPrice"] = f"{stop_price:.{price_precision}f}"
+                
+            if quantity is not None and not close_position:
+                qty_precision = self.get_quantity_precision(symbol)
+                params["quantity"] = f"{quantity:.{qty_precision}f}"
+                
+            if price is not None:
+                price_precision = self.get_price_precision(symbol)
+                params["price"] = f"{price:.{price_precision}f}"
+                
+            if close_position is not None:
+                params["closePosition"] = str(close_position).lower()
+                
+            if reduce_only is not None:
+                params["reduceOnly"] = str(reduce_only).lower()
+                
+            if time_in_force:
+                params["timeInForce"] = time_in_force
+            else:
+                # Required for algo orders
+                params["timeInForce"] = "GTE_GTC"
 
-        Args:
-            symbol: Trading pair (e.g., "SOLUSDT")
-            side: "BUY" or "SELL"
-            order_type: "MARKET", "LIMIT", "STOP_MARKET", "TAKE_PROFIT_MARKET"
-            quantity: Order quantity
-            price: Limit price (required for LIMIT orders)
-            stop_price: Stop/trigger price (for STOP/TP orders)
-            close_position: If True, close the entire position
-            reduce_only: If True, only reduce position
-            time_in_force: "GTC", "IOC", "FOK" (for LIMIT orders)
-            new_client_order_id: Custom order ID
-            position_side: "BOTH" for one-way mode
-        """
-        params: dict[str, Any] = {
-            "symbol": symbol,
-            "side": side,
-            "type": order_type,
-            "positionSide": position_side,
-        }
+            # CRITICAL: Use MARK_PRICE so SL/TP triggers based on mark price
+            # Default is CONTRACT_PRICE which can diverge and cause SL/TP to not trigger
+            params["workingType"] = "MARK_PRICE"
+                
+            logger.info(f"Placing algo order: {side} {order_type} {symbol} trigger={stop_price} workingType=MARK_PRICE")
+            try:
+                result = await self._request("POST", "/fapi/v1/algoOrder", params, signed=True)
+                logger.info(f"Algo order placed successfully: algoId={result.get('algoId', result.get('orderId', 'unknown'))}")
+                return result
+            except BinanceClientError as e:
+                logger.error(f"Algo order FAILED for {symbol} {side} {order_type} at trigger={stop_price}: code={e.code} msg={e.msg}")
+                raise
+            
+        else:
+            # Route to standard /fapi/v1/order
+            params: dict[str, Any] = {
+                "symbol": symbol,
+                "side": side,
+                "type": order_type,
+                "positionSide": position_side,
+            }
 
-        if quantity is not None:
-            qty_precision = self.get_quantity_precision(symbol)
-            params["quantity"] = f"{quantity:.{qty_precision}f}"
+            if quantity is not None:
+                qty_precision = self.get_quantity_precision(symbol)
+                params["quantity"] = f"{quantity:.{qty_precision}f}"
 
-        if price is not None:
-            price_precision = self.get_price_precision(symbol)
-            params["price"] = f"{price:.{price_precision}f}"
+            if price is not None:
+                price_precision = self.get_price_precision(symbol)
+                params["price"] = f"{price:.{price_precision}f}"
 
-        if stop_price is not None:
-            price_precision = self.get_price_precision(symbol)
-            params["stopPrice"] = f"{stop_price:.{price_precision}f}"
+            if stop_price is not None:
+                price_precision = self.get_price_precision(symbol)
+                params["stopPrice"] = f"{stop_price:.{price_precision}f}"
 
-        if close_position is not None:
-            params["closePosition"] = str(close_position).lower()
+            if close_position is not None:
+                params["closePosition"] = str(close_position).lower()
 
-        if reduce_only is not None:
-            params["reduceOnly"] = str(reduce_only).lower()
+            if reduce_only is not None:
+                params["reduceOnly"] = str(reduce_only).lower()
 
-        if time_in_force:
-            params["timeInForce"] = time_in_force
+            if time_in_force:
+                params["timeInForce"] = time_in_force
 
-        if new_client_order_id:
-            params["newClientOrderId"] = new_client_order_id
+            if new_client_order_id:
+                params["newClientOrderId"] = new_client_order_id
 
-        params["newOrderRespType"] = "RESULT"
+            params["newOrderRespType"] = "RESULT"
 
-        logger.info(f"Placing order: {side} {order_type} {symbol} qty={quantity}")
-        return await self._request("POST", "/fapi/v1/order", params, signed=True)
+            logger.info(f"Placing standard order: {side} {order_type} {symbol} qty={quantity}")
+            return await self._request("POST", "/fapi/v1/order", params, signed=True)
 
     async def cancel_order(
         self, symbol: str, order_id: int | None = None,
@@ -338,11 +375,26 @@ class BinanceClient:
         return await self._request("DELETE", "/fapi/v1/order", params, signed=True)
 
     async def cancel_all_orders(self, symbol: str) -> dict[str, Any]:
-        """Cancel all open orders for a symbol."""
-        return await self._request(
-            "DELETE", "/fapi/v1/allOpenOrders",
-            {"symbol": symbol}, signed=True
-        )
+        """Cancel all open standard and algo orders for a symbol."""
+        res = {}
+        try:
+            res = await self._request(
+                "DELETE", "/fapi/v1/allOpenOrders",
+                {"symbol": symbol}, signed=True
+            )
+        except Exception as e:
+            logger.warning(f"Failed to cancel standard open orders for {symbol}: {e}")
+            
+        try:
+            algo_res = await self._request(
+                "DELETE", "/fapi/v1/algoOpenOrders",
+                {"symbol": symbol}, signed=True
+            )
+            res["algoResult"] = algo_res
+        except Exception as e:
+            logger.warning(f"Failed to cancel algo open orders for {symbol}: {e}")
+            
+        return res
 
     async def get_open_orders(self, symbol: str | None = None) -> list[dict]:
         """Get all open orders."""
@@ -352,6 +404,22 @@ class BinanceClient:
         return await self._request(
             "GET", "/fapi/v1/openOrders", params, signed=True
         )
+
+    async def get_open_algo_orders(self, symbol: str | None = None) -> list[dict]:
+        """Get open algo orders (conditional SL/TP)."""
+        params = {}
+        if symbol:
+            params["symbol"] = symbol
+        try:
+            res = await self._request(
+                "GET", "/fapi/v1/algoOpenOrders", params, signed=True
+            )
+            if isinstance(res, dict) and "orders" in res:
+                return res["orders"]
+            return []
+        except Exception as e:
+            logger.warning(f"Failed to fetch open algo orders: {e}")
+            return []
 
     async def get_all_orders(
         self, symbol: str, limit: int = 50

@@ -82,6 +82,7 @@ async def on_kline(data: dict) -> None:
     
     await broadcaster.broadcast("kline_update", {
         "symbol": symbol,
+        "interval": k.get("i"),
         "time": k.get("t", 0) // 1000,
         "open": float(k.get("o", 0)),
         "high": float(k.get("h", 0)),
@@ -112,6 +113,12 @@ async def on_order_trade_update(data: dict) -> None:
 
     logger.info(f"WS Order Update: {symbol} {side} {status} qty={qty} avgPrice={avg_price} PnL={pnl}")
 
+    # Look up the current position's strategy and SL/TP prices (before potential close reset)
+    pos = position_tracker.get_position(symbol)
+    pos_strategy = pos.strategy if pos else "manual"
+    pos_sl = pos.stop_loss if pos else 0.0
+    pos_tp = pos.take_profit if pos else 0.0
+
     # Determine which strategy executed the order based on client_order_id prefix
     strategy = 'manual'
     if client_order_id.startswith("ema_"):
@@ -120,6 +127,15 @@ async def on_order_trade_update(data: dict) -> None:
         strategy = 'BB_RSI_REVERSION'
     elif client_order_id.startswith("sup_"):
         strategy = 'SUPERTREND_MACD'
+
+    # If this order is an exit/manual close/SL/TP but the position belongs to a strategy,
+    # attribute the exit order & trade to that strategy
+    if strategy == 'manual' and pos_strategy != 'manual':
+        strategy = pos_strategy
+
+    # If the order successfully filled, bind the strategy to the position
+    if status == "FILLED" and pos and strategy != 'manual':
+        pos.strategy = strategy
 
     # Log order to DB
     await database.log_order(
@@ -148,9 +164,20 @@ async def on_order_trade_update(data: dict) -> None:
             order_id=order_id,
             client_order_id=client_order_id,
             strategy=strategy,
+            stop_loss=pos_sl,
+            take_profit=pos_tp,
         )
         if pnl != 0:
             risk_manager.record_pnl(pnl)
+
+        # If the position is now closed, clean up strategy state on position
+        if pos and not pos.is_open:
+            pos.strategy = "manual"
+            pos.stop_loss = 0.0
+            pos.take_profit = 0.0
+        elif pos and strategy != 'manual':
+            # Entry order filled – bind the strategy name to the position
+            pos.strategy = strategy
 
     # Broadcast update to web app
     await broadcaster.broadcast("order_update", {
@@ -164,7 +191,17 @@ async def on_order_trade_update(data: dict) -> None:
 
 async def on_account_update(data: dict) -> None:
     """Handle balance and position margin updates."""
+    # Find positions that were open but are now closed, so we can clean up their open orders
+    open_before = {p.symbol for p in position_tracker.get_open_positions()}
+
     position_tracker.update_from_ws(data)
+    
+    open_after = {p.symbol for p in position_tracker.get_open_positions()}
+    closed_symbols = open_before - open_after
+    
+    for sym in closed_symbols:
+        logger.info(f"Position for {sym} closed. Cancelling all remaining open orders for this pair.")
+        asyncio.create_task(client.cancel_all_orders(sym))
     
     # Broadcast positions list
     positions = [p.to_dict() for p in position_tracker.get_open_positions()]
@@ -236,6 +273,28 @@ async def lifespan(app: FastAPI):
     try:
         positions_data = await client.get_position_risk()
         position_tracker.update_from_rest(positions_data)
+        
+        # Recover strategy names and stop-loss/take-profit from trade history and open algo orders
+        for pos in position_tracker.get_open_positions():
+            # 1. Recover strategy from recent trades
+            recent_trades = await database.get_trades_by_symbol(pos.symbol, 1)
+            if recent_trades:
+                pos.strategy = recent_trades[0].get("strategy", "manual")
+                logger.info(f"Recovered strategy '{pos.strategy}' for open position on {pos.symbol}")
+            
+            # 2. Recover stop_loss and take_profit from open algo orders
+            algo_orders = await client.get_open_algo_orders(pos.symbol)
+            for order in algo_orders:
+                trig_price = float(order.get("triggerPrice", 0))
+                if trig_price > 0:
+                    o_type = order.get("type", "")
+                    if o_type in ["STOP", "STOP_MARKET"]:
+                        pos.stop_loss = trig_price
+                        logger.info(f"Recovered stop_loss {trig_price} for {pos.symbol} from open algo order")
+                    elif o_type in ["TAKE_PROFIT", "TAKE_PROFIT_MARKET"]:
+                        pos.take_profit = trig_price
+                        logger.info(f"Recovered take_profit {trig_price} for {pos.symbol} from open algo order")
+                
         logger.info(f"Synchronized positions: {len(position_tracker.get_open_positions())} open")
     except Exception as e:
         logger.exception("Failed to load initial position state from REST")

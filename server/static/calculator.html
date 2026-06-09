@@ -106,11 +106,7 @@
                     <div>
                         <label class="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1">Asset</label>
                         <select id="calc-asset" class="w-full px-3 py-2 bg-bgTertiary border border-borderLight rounded-md text-white font-mono text-sm outline-none focus:border-accentGold transition-colors" onchange="onAssetChange()">
-                            <option value="SOL">SOL</option>
-                            <option value="BTC">BTC</option>
-                            <option value="ETH">ETH</option>
-                            <option value="BNB">BNB</option>
-                            <option value="CUSTOM">Custom</option>
+                            <!-- Populated dynamically -->
                         </select>
                     </div>
                     <div>
@@ -299,6 +295,7 @@
         let calcSide = 'LONG';
         let sizeMode = 'USDT'; // 'USDT' or 'QTY'
         let livePrices = {};
+        let config = {};
         
         // Asset specifications
         const assetConfig = {
@@ -309,8 +306,42 @@
             'CUSTOM': { defaultPrice: 100.0, mmr: 0.01 }
         };
 
+        async function loadConfig() {
+            try {
+                const response = await fetch('/api/config');
+                config = await response.json();
+                
+                // Populate asset dropdown
+                const assetSelect = document.getElementById('calc-asset');
+                assetSelect.innerHTML = '';
+                
+                config.pairs.forEach(symbol => {
+                    const shortName = symbol.replace('USDT', '');
+                    const opt = document.createElement('option');
+                    opt.value = shortName;
+                    opt.innerText = shortName;
+                    assetSelect.appendChild(opt);
+                    
+                    // Add default asset configuration dynamically if not present
+                    if (!(shortName in assetConfig)) {
+                        const mmr = (shortName === 'BTC' || shortName === 'ETH') ? 0.004 : 0.01;
+                        assetConfig[shortName] = { defaultPrice: 1.0, mmr: mmr };
+                    }
+                });
+                
+                // Add custom option at the end
+                const optCustom = document.createElement('option');
+                optCustom.value = 'CUSTOM';
+                optCustom.innerText = 'Custom';
+                assetSelect.appendChild(optCustom);
+            } catch (error) {
+                console.error("Failed to load configuration", error);
+            }
+        }
+
         // Initialize Page
         document.addEventListener('DOMContentLoaded', async () => {
+            await loadConfig();
             await fetchLivePrices();
             onAssetChange(); // trigger initial population
             setInterval(fetchLivePrices, 10000); // refresh prices every 10s

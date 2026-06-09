@@ -66,6 +66,12 @@ class BaseStrategy:
             sym_candles = current_candles.get(sym, [])
             indicator_data[sym] = self.get_indicators_status(sym, sym_candles)
 
+        # Find active positions for this strategy
+        active_positions = []
+        for pos in self.positions.get_open_positions():
+            if pos.strategy == self.name:
+                active_positions.append(pos.to_dict())
+
         return {
             "name": self.name,
             "display_name": self.display_name,
@@ -77,6 +83,7 @@ class BaseStrategy:
                 "total_trades": self.total_trades,
             },
             "indicators": indicator_data,
+            "active_positions": active_positions,
         }
 
     # ─── Help Methods ────────────────────────────────────────────────────────

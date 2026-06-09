@@ -606,14 +606,6 @@ function handleSSEEvent(event, data) {
             
             if (symbol === currentSymbol) {
                 updatePriceTickerDisplay();
-                // Push real-time tick to lightweight-chart
-                candleSeries.update({
-                    time: Math.floor(Date.now() / 1000),
-                    open: price,
-                    high: price,
-                    low: price,
-                    close: price
-                });
             }
             
             // Ticking UI positions real-time PnL
@@ -657,7 +649,7 @@ function handleSSEEvent(event, data) {
             break;
             
         case 'kline_update':
-            if (data.symbol === currentSymbol) {
+            if (data.symbol === currentSymbol && data.interval === currentInterval) {
                 candleSeries.update({
                     time: data.time,
                     open: data.open,

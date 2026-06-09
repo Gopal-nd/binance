@@ -139,6 +139,10 @@ class OrderManager:
             logger.warning(f"Order blocked by risk manager: {reason}")
             return {"error": True, "msg": reason}
 
+        # Pre-register pending SL/TP so they are picked up when position is created via WS
+        if stop_loss:
+            self.positions.set_pending_sl_tp(symbol, stop_loss or 0.0, take_profit or 0.0)
+
         # Place the main order
         time_in_force = "GTC" if order_type == "LIMIT" else None
         result = await self.client.place_order(
@@ -156,31 +160,39 @@ class OrderManager:
         if stop_loss:
             try:
                 sl_side = "SELL" if side == "BUY" else "BUY"
-                await self.client.place_order(
+                sl_result = await self.client.place_order(
                     symbol=symbol,
                     side=sl_side,
                     order_type="STOP_MARKET",
                     stop_price=stop_loss,
                     close_position=True,
                 )
-                logger.info(f"Stop-loss placed at {stop_loss}")
-            except Exception:
-                logger.exception("Failed to place stop-loss")
+                logger.info(f"✅ Stop-loss placed at {stop_loss} for {symbol}: {sl_result}")
+            except Exception as e:
+                logger.error(f"❌ CRITICAL: Failed to place stop-loss at {stop_loss} for {symbol}: {e}")
 
         # Place take-profit if provided
         if take_profit:
             try:
                 tp_side = "SELL" if side == "BUY" else "BUY"
-                await self.client.place_order(
+                tp_result = await self.client.place_order(
                     symbol=symbol,
                     side=tp_side,
                     order_type="TAKE_PROFIT_MARKET",
                     stop_price=take_profit,
                     close_position=True,
                 )
-                logger.info(f"Take-profit placed at {take_profit}")
-            except Exception:
-                logger.exception("Failed to place take-profit")
+                logger.info(f"✅ Take-profit placed at {take_profit} for {symbol}: {tp_result}")
+            except Exception as e:
+                logger.error(f"❌ CRITICAL: Failed to place take-profit at {take_profit} for {symbol}: {e}")
+
+        # Update position tracker fields if the position object already exists
+        pos = self.positions.get_position(symbol)
+        if pos and pos.is_open:
+            if stop_loss:
+                pos.stop_loss = stop_loss
+            if take_profit:
+                pos.take_profit = take_profit
 
         return result
 

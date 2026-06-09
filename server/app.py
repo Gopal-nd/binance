@@ -151,7 +151,7 @@ def create_app(
     async def get_bot_trades(name: str, symbol: str | None = None, limit: int = 50):
         """Get trade logs for a specific strategy bot."""
         trades = await database.get_trades_by_strategy(name, limit)
-        if symbol:
+        if symbol and symbol.upper() != "ALL":
             trades = [t for t in trades if t["symbol"] == symbol]
         return {"trades": trades}
 
