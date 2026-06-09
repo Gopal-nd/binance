@@ -142,7 +142,7 @@ class WebSocketManager:
 
     async def _handle_message(self, stream_name: str, data: dict) -> None:
         """Route incoming messages to appropriate callbacks."""
-        if stream_name == "market":
+        if stream_name.startswith("market"):
             # Combined stream format: {"stream": "...", "data": {...}}
             stream = data.get("stream", "")
             payload = data.get("data", data)

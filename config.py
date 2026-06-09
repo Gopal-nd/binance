@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     max_open_positions: int = Field(default=5, ge=1)
     daily_loss_limit_usdt: float = Field(default=200.0, ge=1)
 
+    # --- Strategy Settings ---
+    auto_trading_enabled: bool = Field(default=False, description="Enable default automated strategy on startup")
+    timeframe: str = Field(default="15m", description="Candle timeframe for trading bots")
+
     # --- Server ---
     host: str = Field(default="0.0.0.0")
     port: int = Field(default=8000)

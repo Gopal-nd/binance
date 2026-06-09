@@ -88,6 +88,7 @@ def create_app(
     risk_manager,
     database,
     ws_manager,
+    strategy_manager=None,
 ) -> FastAPI:
     """Create the FastAPI application with all routes."""
 
@@ -109,6 +110,50 @@ def create_app(
         """Serve the calculator page."""
         calc_path = STATIC_DIR / "calculator.html"
         return HTMLResponse(content=calc_path.read_text())
+
+    @app.get("/bots", response_class=HTMLResponse)
+    async def bots_page():
+        """Serve the strategy bots page."""
+        bots_path = STATIC_DIR / "bots.html"
+        return HTMLResponse(content=bots_path.read_text())
+
+    # ─── Strategy Bots API Endpoints ─────────────────────────────────
+
+    @app.get("/api/bots")
+    async def get_bots():
+        """Get status, live indicators, and performance of all strategies."""
+        if not strategy_manager:
+            raise HTTPException(status_code=501, detail="Strategy manager not initialized")
+        await strategy_manager.update_all_metrics()
+        return {"bots": strategy_manager.get_status()}
+
+    @app.post("/api/bots/{name}/toggle")
+    async def toggle_bot(name: str):
+        """Start or stop a specific strategy bot."""
+        if not strategy_manager:
+            raise HTTPException(status_code=501, detail="Strategy manager not initialized")
+        res = await strategy_manager.toggle_strategy(name)
+        if res.get("error"):
+            raise HTTPException(status_code=404, detail=res["msg"])
+        return res
+
+    @app.post("/api/bots/{name}/allocation")
+    async def update_bot_allocation(name: str, allocation: float):
+        """Update the allocation limit for a specific strategy bot."""
+        if not strategy_manager:
+            raise HTTPException(status_code=501, detail="Strategy manager not initialized")
+        res = await strategy_manager.update_strategy_allocation(name, allocation)
+        if res.get("error"):
+            raise HTTPException(status_code=400, detail=res["msg"])
+        return res
+
+    @app.get("/api/bots/{name}/trades")
+    async def get_bot_trades(name: str, symbol: str | None = None, limit: int = 50):
+        """Get trade logs for a specific strategy bot."""
+        trades = await database.get_trades_by_strategy(name, limit)
+        if symbol:
+            trades = [t for t in trades if t["symbol"] == symbol]
+        return {"trades": trades}
 
     # ─── Account Endpoints ───────────────────────────────────────────
 

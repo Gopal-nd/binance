@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Binance Futures Bot — Strategy Control Center</title>
+    <meta name="description" content="Manage and monitor automated strategy bots on Binance Futures.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <!-- Tailwind CSS v3 CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        bgPrimary: '#0B0E11',
+                        bgSecondary: '#1E2329',
+                        bgTertiary: '#2B3139',
+                        accentGold: '#F0B90B',
+                        accentGoldDim: 'rgba(240, 185, 11, 0.15)',
+                        binanceGreen: '#0ECB81',
+                        binanceRed: '#F6465D',
+                        borderLight: 'rgba(255, 255, 255, 0.06)',
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #0B0E11;
+            color: #EAECEF;
+        }
+    </style>
+</head>
+<body class="font-sans min-h-screen flex flex-col">
+
+    <!-- ═══ HEADER ═══ -->
+    <header class="h-14 border-b border-borderLight bg-bgPrimary/90 backdrop-blur-md fixed top-0 left-0 right-0 z-50 flex items-center justify-between px-6">
+        <div class="flex items-center gap-3">
+            <div class="flex items-center gap-2">
+                <svg width="24" height="24" viewBox="0 0 126 126" fill="none">
+                    <path d="M63 0L78.75 15.75L47.25 47.25L31.5 31.5L63 0Z" fill="#F0B90B"/>
+                    <path d="M94.5 31.5L110.25 47.25L47.25 110.25L31.5 94.5L94.5 31.5Z" fill="#F0B90B"/>
+                    <path d="M15.75 47.25L31.5 63L15.75 78.75L0 63L15.75 47.25Z" fill="#F0B90B"/>
+                    <path d="M110.25 47.25L126 63L63 126L47.25 110.25L110.25 47.25Z" fill="#F0B90B"/>
+                </svg>
+                <span class="logo-text font-bold text-base tracking-tight text-white">Futures Bot</span>
+            </div>
+            <span class="text-xs px-2 py-0.5 border border-accentGold/30 bg-accentGoldDim text-accentGold rounded uppercase font-bold">Auto-Trade Hub</span>
+        </div>
+        <div class="flex items-center gap-4">
+            <a href="/" class="flex items-center gap-1.5 px-3 py-1.5 border border-borderLight hover:border-accentGold hover:text-accentGold bg-transparent text-sm font-medium rounded-md transition-all">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+                Dashboard
+            </a>
+            <a href="/calculator" class="flex items-center gap-1.5 px-3 py-1.5 border border-borderLight hover:border-accentGold hover:text-accentGold bg-transparent text-sm font-medium rounded-md transition-all">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="9" y1="9" x2="15" y2="9"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="15" y2="17"/></svg>
+                Calculator
+            </a>
+        </div>
+    </header>
+
+    <!-- ═══ MAIN CONTENT ═══ -->
+    <main class="mt-14 p-6 max-w-7xl mx-auto w-full flex-1 flex flex-col gap-6">
+        
+        <!-- Active Asset Selection Row -->
+        <div class="flex flex-col md:flex-row items-stretch md:items-center gap-4 bg-bgSecondary border border-borderLight rounded-xl p-4">
+            <div class="flex flex-col gap-1.5">
+                <label class="text-[10px] font-bold uppercase tracking-wider text-gray-400">Select Active Crypto Asset</label>
+                <div class="flex items-center gap-3">
+                    <select id="asset-selector" class="px-3 py-2 bg-bgTertiary border border-borderLight rounded-md text-white font-mono text-sm outline-none focus:border-accentGold transition-colors" onchange="onAssetSelectorChange(this.value)">
+                        <option value="SOLUSDT">SOL / USDT</option>
+                        <option value="BTCUSDT">BTC / USDT</option>
+                        <option value="BNBUSDT">BNB / USDT</option>
+                        <option value="ETHUSDT">ETH / USDT</option>
+                    </select>
+                    <div id="live-asset-ticker" class="text-sm font-mono text-gray-400 bg-bgPrimary px-3 py-2 rounded-md border border-borderLight flex items-center gap-2">
+                        <span class="text-gray-500">Live Price:</span>
+                        <span id="live-asset-price" class="text-accentGold font-bold">$0.00</span>
+                        <span class="w-2 h-2 bg-binanceGreen rounded-full inline-block animate-pulse"></span>
+                    </div>
+                </div>
+            </div>
+            <div class="md:ml-auto text-xs text-gray-400 max-w-lg bg-bgPrimary/30 p-3 rounded-lg border border-borderLight/40 leading-relaxed">
+                <span class="font-bold text-gray-300 block mb-0.5">💡 Strategy Details & Parameters Ticker</span>
+                Switching the active crypto asset changes the live indicators, trades, and calculated minimum order sizes for that specific pair on all strategy cards.
+            </div>
+        </div>
+
+        <!-- Strategy Cards Header -->
+        <div class="flex items-center justify-between border-b border-borderLight pb-2">
+            <h2 class="text-white font-bold text-lg">Select Strategy Bot</h2>
+            <span class="text-xs text-gray-400">Click a card to view its specific performance metrics & trade logs.</span>
+        </div>
+ 
+        <!-- Strategy Grid -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6" id="strategy-grid">
+            <!-- EMA Rsi Card -->
+            <div id="card-EMA_RSI_TREND" class="bg-bgSecondary border border-borderLight rounded-xl p-5 cursor-pointer hover:border-gray-500 transition-all flex flex-col justify-between relative select-none" onclick="selectStrategy('EMA_RSI_TREND')">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-white font-bold text-base">EMA Cross + RSI</h3>
+                    <div class="flex items-center gap-2">
+                        <span class="card-asset-label text-[10px] text-accentGold bg-accentGoldDim px-1.5 py-0.5 rounded font-mono font-bold">SOL</span>
+                        <span id="badge-EMA_RSI_TREND" class="px-2 py-0.5 text-[10px] font-bold rounded uppercase border bg-binanceRed/10 text-binanceRed border-binanceRed/30">Stopped</span>
+                    </div>
+                </div>
+                <!-- Mini Stats -->
+                <div class="grid grid-cols-2 gap-4 border-b border-borderLight/40 pb-4 mb-4 text-sm">
+                    <div>
+                        <span class="text-xs text-gray-400 block">Total PnL</span>
+                        <span id="pnl-EMA_RSI_TREND" class="font-mono font-bold text-gray-300">$0.00</span>
+                    </div>
+                    <div>
+                        <span class="text-xs text-gray-400 block">Win Rate</span>
+                        <span id="win-EMA_RSI_TREND" class="font-mono font-bold text-gray-300">0.00%</span>
+                    </div>
+                </div>
+                <!-- Indicators -->
+                <div class="flex flex-col gap-1.5 text-xs text-gray-400 font-mono mb-6">
+                    <div class="flex justify-between">
+                        <span>EMA(9) / EMA(21):</span>
+                        <span id="ind-ema-EMA_RSI_TREND" class="text-white">-- / --</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span>RSI(14):</span>
+                        <span id="ind-rsi-EMA_RSI_TREND" class="text-white">--</span>
+                    </div>
+                </div>
+                <!-- Control button -->
+                <button id="btn-toggle-EMA_RSI_TREND" class="w-full py-2.5 bg-binanceGreen hover:bg-binanceGreen/90 text-white font-semibold rounded-lg text-sm transition-all" onclick="event.stopPropagation(); toggleStrategy('EMA_RSI_TREND')">
+                    Start Bot
+                </button>
+            </div>
+ 
+            <!-- Bollinger Bands Card -->
+            <div id="card-BB_RSI_REVERSION" class="bg-bgSecondary border border-borderLight rounded-xl p-5 cursor-pointer hover:border-gray-500 transition-all flex flex-col justify-between relative select-none" onclick="selectStrategy('BB_RSI_REVERSION')">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-white font-bold text-base">Bollinger Bands + RSI</h3>
+                    <div class="flex items-center gap-2">
+                        <span class="card-asset-label text-[10px] text-accentGold bg-accentGoldDim px-1.5 py-0.5 rounded font-mono font-bold">SOL</span>
+                        <span id="badge-BB_RSI_REVERSION" class="px-2 py-0.5 text-[10px] font-bold rounded uppercase border bg-binanceRed/10 text-binanceRed border-binanceRed/30">Stopped</span>
+                    </div>
+                </div>
+                <!-- Mini Stats -->
+                <div class="grid grid-cols-2 gap-4 border-b border-borderLight/40 pb-4 mb-4 text-sm">
+                    <div>
+                        <span class="text-xs text-gray-400 block">Total PnL</span>
+                        <span id="pnl-BB_RSI_REVERSION" class="font-mono font-bold text-gray-300">$0.00</span>
+                    </div>
+                    <div>
+                        <span class="text-xs text-gray-400 block">Win Rate</span>
+                        <span id="win-BB_RSI_REVERSION" class="font-mono font-bold text-gray-300">0.00%</span>
+                    </div>
+                </div>
+                <!-- Indicators -->
+                <div class="flex flex-col gap-1.5 text-xs text-gray-400 font-mono mb-6">
+                    <div class="flex justify-between">
+                        <span>BB Upper/Lower:</span>
+                        <span id="ind-bb-BB_RSI_REVERSION" class="text-white">-- / --</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span>RSI(14):</span>
+                        <span id="ind-rsi-BB_RSI_REVERSION" class="text-white">--</span>
+                    </div>
+                </div>
+                <!-- Control button -->
+                <button id="btn-toggle-BB_RSI_REVERSION" class="w-full py-2.5 bg-binanceGreen hover:bg-binanceGreen/90 text-white font-semibold rounded-lg text-sm transition-all" onclick="event.stopPropagation(); toggleStrategy('BB_RSI_REVERSION')">
+                    Start Bot
+                </button>
+            </div>
+ 
+            <!-- Supertrend MACD Card -->
+            <div id="card-SUPERTREND_MACD" class="bg-bgSecondary border border-borderLight rounded-xl p-5 cursor-pointer hover:border-gray-500 transition-all flex flex-col justify-between relative select-none" onclick="selectStrategy('SUPERTREND_MACD')">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-white font-bold text-base">Supertrend + MACD</h3>
+                    <div class="flex items-center gap-2">
+                        <span class="card-asset-label text-[10px] text-accentGold bg-accentGoldDim px-1.5 py-0.5 rounded font-mono font-bold">SOL</span>
+                        <span id="badge-SUPERTREND_MACD" class="px-2 py-0.5 text-[10px] font-bold rounded uppercase border bg-binanceRed/10 text-binanceRed border-binanceRed/30">Stopped</span>
+                    </div>
+                </div>
+                <!-- Mini Stats -->
+                <div class="grid grid-cols-2 gap-4 border-b border-borderLight/40 pb-4 mb-4 text-sm">
+                    <div>
+                        <span class="text-xs text-gray-400 block">Total PnL</span>
+                        <span id="pnl-SUPERTREND_MACD" class="font-mono font-bold text-gray-300">$0.00</span>
+                    </div>
+                    <div>
+                        <span class="text-xs text-gray-400 block">Win Rate</span>
+                        <span id="win-SUPERTREND_MACD" class="font-mono font-bold text-gray-300">0.00%</span>
+                    </div>
+                </div>
+                <!-- Indicators -->
+                <div class="flex flex-col gap-1.5 text-xs text-gray-400 font-mono mb-6">
+                    <div class="flex justify-between">
+                        <span>Supertrend Line:</span>
+                        <span id="ind-st-SUPERTREND_MACD" class="text-white">--</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span>MACD Histogram:</span>
+                        <span id="ind-macd-SUPERTREND_MACD" class="text-white">--</span>
+                    </div>
+                </div>
+                <!-- Control button -->
+                <button id="btn-toggle-SUPERTREND_MACD" class="w-full py-2.5 bg-binanceGreen hover:bg-binanceGreen/90 text-white font-semibold rounded-lg text-sm transition-all" onclick="event.stopPropagation(); toggleStrategy('SUPERTREND_MACD')">
+                    Start Bot
+                </button>
+            </div>
+        </div>
+
+        <!-- Selected Strategy Details & Performance Grid -->
+        <div class="bg-bgSecondary/95 border border-borderLight rounded-xl p-5 flex flex-col gap-4 mt-2">
+            <div class="flex justify-between items-center border-b border-borderLight pb-2">
+                <h3 class="text-white font-bold text-base" id="selected-strategy-title">Strategy Bot Performance</h3>
+                <span id="selected-strategy-status" class="px-2 py-0.5 text-[10px] font-bold rounded uppercase border bg-binanceRed/10 text-binanceRed border-binanceRed/30">Stopped</span>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-2">
+                <!-- Left Column: Explanation (span-2) -->
+                <div class="lg:col-span-2 bg-bgPrimary/40 border border-borderLight/60 rounded-xl p-5 flex flex-col gap-4">
+                    <div>
+                        <h4 class="text-accentGold font-bold text-sm uppercase tracking-wider">How This Strategy Works</h4>
+                        <p id="strat-desc" class="text-sm text-gray-300 mt-1.5 leading-relaxed"></p>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-2">
+                        <div class="bg-bgSecondary/40 border border-borderLight/40 rounded-lg p-3.5">
+                            <span class="text-xs font-semibold text-gray-300 block uppercase">For the Common Man</span>
+                            <p id="strat-analogy" class="text-xs text-gray-400 mt-1 leading-normal"></p>
+                        </div>
+                        <div class="bg-bgSecondary/40 border border-borderLight/40 rounded-lg p-3.5">
+                            <span class="text-xs font-semibold text-gray-300 block uppercase">Real-World Example</span>
+                            <p id="strat-example" class="text-xs text-gray-400 mt-1 leading-normal"></p>
+                        </div>
+                    </div>
+                    <div class="border-t border-borderLight/40 pt-3 flex flex-col gap-1.5">
+                        <span class="text-xs font-semibold text-gray-300 uppercase">Exact Execution Triggers:</span>
+                        <ul id="strat-triggers" class="list-disc list-inside text-xs text-gray-400 flex flex-col gap-1">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Right Column: Settings & Stats -->
+                <div class="flex flex-col gap-4">
+                    <!-- Allocation Settings -->
+                    <div class="bg-bgPrimary/40 border border-borderLight/60 rounded-xl p-5 flex flex-col gap-3">
+                        <div class="flex items-center justify-between">
+                            <label class="text-xs font-bold uppercase tracking-wider text-gray-400">Position Allocation (USDT)</label>
+                            <span id="strat-min-entry" class="text-[10px] bg-accentGoldDim text-accentGold border border-accentGold/20 px-2 py-0.5 rounded font-mono font-bold">Min Entry: --</span>
+                        </div>
+                        <div class="flex gap-2">
+                            <input type="number" id="strat-allocation-input" min="1" step="any" class="flex-1 px-3 py-2 bg-bgTertiary border border-borderLight rounded-md text-white font-mono text-sm outline-none focus:border-accentGold transition-colors" placeholder="e.g. 10.0">
+                            <button onclick="updateStrategyAllocation()" class="px-4 py-2 bg-accentGold hover:bg-accentGold/90 text-bgPrimary font-bold rounded-md text-sm transition-all shadow-md">
+                                Save
+                            </button>
+                        </div>
+                        <p class="text-[10px] text-gray-400 leading-normal">
+                            Set how much USDT this strategy bot is allowed to use per trade. Note: Leverage is 20x, so a $10 allocation uses a $200 position size.
+                        </p>
+                    </div>
+
+                    <!-- Performance Stats -->
+                    <div class="grid grid-cols-2 gap-3">
+                        <div class="bg-bgPrimary/60 border border-borderLight/60 rounded-lg p-3.5">
+                            <span class="text-[10px] text-gray-400 font-semibold uppercase tracking-wider block">Net PnL</span>
+                            <span id="stat-pnl" class="text-base font-bold font-mono text-gray-300 mt-0.5 block">$0.00</span>
+                        </div>
+                        <div class="bg-bgPrimary/60 border border-borderLight/60 rounded-lg p-3.5">
+                            <span class="text-[10px] text-gray-400 font-semibold uppercase tracking-wider block">Win Rate</span>
+                            <span id="stat-win" class="text-base font-bold font-mono text-gray-300 mt-0.5 block">0.00%</span>
+                        </div>
+                        <div class="bg-bgPrimary/60 border border-borderLight/60 rounded-lg p-3.5">
+                            <span class="text-[10px] text-gray-400 font-semibold uppercase tracking-wider block">Closed Trades</span>
+                            <span id="stat-trades" class="text-base font-bold font-mono text-gray-300 mt-0.5 block">0</span>
+                        </div>
+                        <div class="bg-bgPrimary/60 border border-borderLight/60 rounded-lg p-3.5">
+                            <span class="text-[10px] text-gray-400 font-semibold uppercase tracking-wider block">Est. Fees</span>
+                            <span id="stat-fees" class="text-base font-bold font-mono text-gray-300 mt-0.5 block">$0.00</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Strategy Specific Trades Log -->
+        <div class="bg-bgSecondary border border-borderLight rounded-xl p-5">
+            <div class="flex items-center justify-between border-b border-borderLight pb-2 mb-4">
+                <h3 class="text-white font-semibold text-base" id="trade-log-title">Automated Trades History</h3>
+                <button class="flex items-center gap-1 text-xs text-gray-400 hover:text-accentGold font-medium bg-transparent border border-borderLight px-2 py-1 rounded" onclick="loadBotTrades()">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                    Refresh Logs
+                </button>
+            </div>
+            
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm text-left border-collapse">
+                    <thead>
+                        <tr class="text-gray-400 border-b border-borderLight/40">
+                            <th class="py-2.5 font-semibold">Time</th>
+                            <th class="py-2.5 font-semibold">Symbol</th>
+                            <th class="py-2.5 font-semibold">Side</th>
+                            <th class="py-2.5 font-semibold">Type</th>
+                            <th class="py-2.5 font-semibold">Quantity</th>
+                            <th class="py-2.5 font-semibold">Exec Price</th>
+                            <th class="py-2.5 font-semibold text-right">Realized PnL</th>
+                        </tr>
+                    </thead>
+                    <tbody id="bot-trades-body">
+                        <!-- Populated dynamically -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Toast notification wrapper -->
+    <div id="toast-container" class="fixed bottom-6 right-6 z-50 flex flex-col gap-2"></div>
+
+    <!-- ═══ SCRIPT LOGIC ═══ -->
+    <script>
+        // --- State Variables ---
+        let currentStrategy = 'EMA_RSI_TREND';
+        let currentAsset = 'SOLUSDT';
+        let botsState = [];
+        let sseSource = null;
+        let livePrices = { 'SOLUSDT': 0.0, 'BTCUSDT': 0.0, 'BNBUSDT': 0.0, 'ETHUSDT': 0.0 };
+
+        const MIN_QTYS = {
+            'SOLUSDT': 0.1,
+            'BTCUSDT': 0.001,
+            'BNBUSDT': 0.01,
+            'ETHUSDT': 0.001
+        };
+
+        const STRATEGY_DETAILS = {
+            'EMA_RSI_TREND': {
+                desc: 'Trend Following strategy that enters long trades when a short-term trend crosses above a long-term trend, and short trades when it crosses below, confirmed by momentum.',
+                analogy: 'Think of the 9 EMA as a fast speedometer (representing speed over the last 9 minutes) and the 21 EMA as a slow speedometer (representing speed over 21 minutes). When the fast speed crosses above the slow speed, the market is accelerating upward. RSI confirms that there is still plenty of fuel in the gas tank to sustain the upward movement.',
+                example: 'If SOL is trading at $140, and the 9 EMA crosses above the 21 EMA with RSI at 58, the bot triggers a LONG entry. Stop-Loss is set at the recent swing low (e.g. $138) and Take-Profit is set at $144 (1:2 risk-to-reward ratio).',
+                triggers: [
+                    'LONG entry: 9 EMA crosses above 21 EMA AND RSI is above 50.',
+                    'SHORT entry: 9 EMA crosses below 21 EMA AND RSI is below 50.',
+                    'Exit: Bracket order triggers Stop-Loss (recent swing low/high) or Take-Profit (2x risk).'
+                ]
+            },
+            'BB_RSI_REVERSION': {
+                desc: 'Mean Reversion strategy that trades against extreme price moves, expecting the price to bounce back to its average.',
+                analogy: 'Price travels inside rubber bands. When price stretches and pierces the outer band, it\'s ready to snap back to the middle. RSI measures if the asset is overbought (too expensive, >65) or oversold (bargain deal, <35).',
+                example: 'If SOL drops sharply and pierces the lower Bollinger Band at $135, and RSI falls to 28, the bot assumes it\'s oversold and will snap back. It enters a LONG trade expecting a bounce.',
+                triggers: [
+                    'LONG entry: Price low touches or falls below the Lower Bollinger Band AND RSI is below 35.',
+                    'SHORT entry: Price high touches or rises above the Upper Bollinger Band AND RSI is above 65.',
+                    'Exit: Fixed 1.5% Stop-Loss and 3.0% Take-Profit bracket order.'
+                ]
+            },
+            'SUPERTREND_MACD': {
+                desc: 'Confluence Trend strategy that uses Supertrend line crossovers confirmed by MACD momentum shifts.',
+                analogy: 'Supertrend draws a "ceiling" or "floor" line around the price. If price breaks the ceiling, it becomes a floor, indicating a new uptrend. MACD measures the strength of the trend so we don\'t enter a weak signal.',
+                example: 'If BTC price breaks above the Supertrend ceiling, flipping it to green (Bullish), and MACD is showing rising green bars (positive momentum), the bot triggers a LONG trade.',
+                triggers: [
+                    'LONG entry: Supertrend flips to BUY (green) AND MACD line is above MACD signal line.',
+                    'SHORT entry: Supertrend flips to SELL (red) AND MACD line is below MACD signal line.',
+                    'Exit: Stop-Loss set directly at the Supertrend line, Take-Profit set at 2x the distance.'
+                ]
+            }
+        };
+
+        document.addEventListener('DOMContentLoaded', async () => {
+            await loadBotsData();
+            selectStrategy(currentStrategy);
+            initSSE();
+        });
+
+        // Fetch Bots Configurations & States
+        async function loadBotsData() {
+            try {
+                const response = await fetch('/api/bots');
+                const data = await response.json();
+                botsState = data.bots || [];
+                updateUIState();
+            } catch (error) {
+                console.error("Failed to load strategy bots data", error);
+            }
+        }
+
+        // Active asset dropdown change handler
+        function onAssetSelectorChange(val) {
+            currentAsset = val;
+            
+            // Update asset labels on cards
+            const shortName = val.replace('USDT', '');
+            document.querySelectorAll('.card-asset-label').forEach(el => {
+                el.innerText = shortName;
+            });
+
+            // Update live ticker display
+            const price = livePrices[currentAsset] || 0.0;
+            document.getElementById('live-asset-price').innerText = formatCurrency(price);
+
+            updateUIState();
+            selectStrategy(currentStrategy);
+        }
+
+        // Update minimum entry sizing display based on selected asset price
+        function updateMinEntryDisplay() {
+            const price = livePrices[currentAsset] || 0.0;
+            const minQty = MIN_QTYS[currentAsset] || 0.0;
+            const minNotional = price * minQty;
+            const minMargin = minNotional / 20.0; // 20x leverage
+            
+            const minEntryEl = document.getElementById('strat-min-entry');
+            if (minEntryEl) {
+                if (price > 0) {
+                    minEntryEl.innerText = `Min Size: $${minNotional.toFixed(2)} (or $${minMargin.toFixed(2)} margin at 20x)`;
+                } else {
+                    minEntryEl.innerText = `Min Entry: --`;
+                }
+            }
+        }
+
+        // Selected Strategy click handler
+        function selectStrategy(name) {
+            currentStrategy = name;
+
+            // Remove highlighted active style from all cards
+            document.querySelectorAll('#strategy-grid > div').forEach(card => {
+                card.classList.remove('border-accentGold', 'bg-accentGoldDim/5');
+                card.classList.add('border-borderLight');
+            });
+
+            // Highlight selected card
+            const selectedCard = document.getElementById(`card-${name}`);
+            if (selectedCard) {
+                selectedCard.classList.remove('border-borderLight');
+                selectedCard.classList.add('border-accentGold', 'bg-accentGoldDim/5');
+            }
+
+            // Update details panel headers
+            const bot = botsState.find(b => b.name === name);
+            if (bot) {
+                document.getElementById('selected-strategy-title').innerText = `${bot.display_name} Details & Configuration`;
+                
+                const statusBadge = document.getElementById('selected-strategy-status');
+                statusBadge.innerText = bot.enabled ? 'Active' : 'Stopped';
+                statusBadge.className = `px-2 py-0.5 text-[10px] font-bold rounded uppercase border ${bot.enabled ? 'bg-binanceGreen/10 text-binanceGreen border-binanceGreen/30' : 'bg-binanceRed/10 text-binanceRed border-binanceRed/30'}`;
+
+                // Populate Stats Panel
+                document.getElementById('stat-pnl').innerText = formatCurrency(bot.performance.total_pnl);
+                document.getElementById('stat-pnl').className = `text-base font-bold font-mono mt-0.5 block ${bot.performance.total_pnl >= 0 ? 'text-binanceGreen' : 'text-binanceRed'}`;
+
+                document.getElementById('stat-win').innerText = `${bot.performance.win_rate.toFixed(2)}%`;
+                document.getElementById('stat-trades').innerText = bot.performance.total_trades;
+                document.getElementById('stat-fees').innerText = '--'; // Calculated in trades detail
+
+                // Update Allocation Input Field
+                document.getElementById('strat-allocation-input').value = bot.allocation;
+            }
+
+            // Update Strategy Explanation Texts
+            const details = STRATEGY_DETAILS[name];
+            if (details) {
+                document.getElementById('strat-desc').innerText = details.desc;
+                document.getElementById('strat-analogy').innerText = details.analogy;
+                document.getElementById('strat-example').innerText = details.example;
+                
+                const triggerList = document.getElementById('strat-triggers');
+                triggerList.innerHTML = '';
+                details.triggers.forEach(trig => {
+                    const li = document.createElement('li');
+                    li.innerText = trig;
+                    triggerList.appendChild(li);
+                });
+            }
+
+            updateMinEntryDisplay();
+
+            // Fetch filtered trades history
+            document.getElementById('trade-log-title').innerText = `${bot ? bot.display_name : ''} Trade Logs (${currentAsset})`;
+            loadBotTrades();
+        }
+
+        // Update card metrics
+        function updateUIState() {
+            botsState.forEach(bot => {
+                // Update badge status
+                const badge = document.getElementById(`badge-${bot.name}`);
+                const btn = document.getElementById(`btn-toggle-${bot.name}`);
+                
+                if (badge) {
+                    badge.innerText = bot.enabled ? 'Active' : 'Stopped';
+                    badge.className = `px-2 py-0.5 text-[10px] font-bold rounded uppercase border ${bot.enabled ? 'bg-binanceGreen/10 text-binanceGreen border-binanceGreen/30' : 'bg-binanceRed/10 text-binanceRed border-binanceRed/30'}`;
+                }
+                
+                if (btn) {
+                    btn.innerText = bot.enabled ? 'Stop Bot' : 'Start Bot';
+                    btn.className = `w-full py-2.5 font-semibold rounded-lg text-sm transition-all text-white ${bot.enabled ? 'bg-binanceRed hover:bg-binanceRed/90 shadow-lg' : 'bg-binanceGreen hover:bg-binanceGreen/90 shadow-lg'}`;
+                }
+
+                // Update Mini stats in cards
+                const pnlEl = document.getElementById(`pnl-${bot.name}`);
+                const winEl = document.getElementById(`win-${bot.name}`);
+                if (pnlEl) {
+                    pnlEl.innerText = formatCurrency(bot.performance.total_pnl);
+                    pnlEl.className = `font-mono font-bold ${bot.performance.total_pnl >= 0 ? 'text-binanceGreen' : 'text-binanceRed'}`;
+                }
+                if (winEl) {
+                    winEl.innerText = `${bot.performance.win_rate.toFixed(2)}%`;
+                }
+
+                // Update live indicator displays
+                updateLiveIndicatorLabels(bot);
+            });
+        }
+
+        // Live indicator label calculations
+        function updateLiveIndicatorLabels(bot) {
+            const sym = currentAsset;
+            const symData = bot.indicators[sym] || {};
+
+            if (bot.name === 'EMA_RSI_TREND') {
+                const emaEl = document.getElementById('ind-ema-EMA_RSI_TREND');
+                const rsiEl = document.getElementById('ind-rsi-EMA_RSI_TREND');
+                if (emaEl) emaEl.innerText = `${symData.ema9 || '--'} / ${symData.ema21 || '--'}`;
+                if (rsiEl) rsiEl.innerText = symData.rsi14 || '--';
+            } else if (bot.name === 'BB_RSI_REVERSION') {
+                const bbEl = document.getElementById('ind-bb-BB_RSI_REVERSION');
+                const rsiEl = document.getElementById('ind-rsi-BB_RSI_REVERSION');
+                if (bbEl) bbEl.innerText = `${symData.upper || '--'} / ${symData.lower || '--'}`;
+                if (rsiEl) rsiEl.innerText = symData.rsi14 || '--';
+            } else if (bot.name === 'SUPERTREND_MACD') {
+                const stEl = document.getElementById('ind-st-SUPERTREND_MACD');
+                const macdEl = document.getElementById('ind-macd-SUPERTREND_MACD');
+                if (stEl) stEl.innerText = `${symData.supertrend || '--'} (${symData.direction === 1 ? 'Bull' : 'Bear'})`;
+                if (macdEl) macdEl.innerText = symData.macd_hist || '--';
+            }
+        }
+
+        // Toggle Bot Enabled state
+        async function toggleStrategy(name) {
+            try {
+                showToast(`Requesting status toggle...`, 'info');
+                const response = await fetch(`/api/bots/${name}/toggle`, { method: 'POST' });
+                const result = await response.json();
+                
+                if (result.success) {
+                    showToast(`Bot ${name} status toggled!`, 'success');
+                    await loadBotsData();
+                    selectStrategy(currentStrategy);
+                } else {
+                    showToast(result.msg || 'Toggle failed', 'error');
+                }
+            } catch (error) {
+                showToast('Error toggling bot status', 'error');
+                console.error(error);
+            }
+        }
+
+        // Update Bot Allocation Limit
+        async function updateStrategyAllocation() {
+            const inputVal = parseFloat(document.getElementById('strat-allocation-input').value);
+            if (isNaN(inputVal) || inputVal <= 0) {
+                showToast('Please enter a valid positive allocation amount', 'error');
+                return;
+            }
+            
+            try {
+                showToast('Saving allocation setting...', 'info');
+                const response = await fetch(`/api/bots/${currentStrategy}/allocation?allocation=${inputVal}`, {
+                    method: 'POST'
+                });
+                const result = await response.json();
+                
+                if (result.success) {
+                    showToast('Allocation updated successfully!', 'success');
+                    await loadBotsData();
+                    selectStrategy(currentStrategy);
+                } else {
+                    showToast(result.msg || 'Update failed', 'error');
+                }
+            } catch (error) {
+                showToast('Error updating allocation', 'error');
+                console.error(error);
+            }
+        }
+
+        // Load filtered bot trades
+        async function loadBotTrades() {
+            const tbody = document.getElementById('bot-trades-body');
+            try {
+                const response = await fetch(`/api/bots/${currentStrategy}/trades?symbol=${currentAsset}`);
+                const data = await response.json();
+                const trades = data.trades || [];
+
+                if (trades.length === 0) {
+                    tbody.innerHTML = `
+                        <tr class="empty-row text-center text-gray-500 italic">
+                            <td colspan="7" class="py-8">No automated trades registered for this bot on ${currentAsset} yet.</td>
+                        </tr>
+                    `;
+                    document.getElementById('stat-fees').innerText = '$0.00';
+                    return;
+                }
+
+                tbody.innerHTML = '';
+                let totalFees = 0.0;
+                trades.forEach(trade => {
+                    const row = document.createElement('tr');
+                    row.className = 'border-b border-borderLight/30 hover:bg-bgTertiary/20 transition-colors';
+                    const timestamp = new Date(trade.timestamp).toLocaleTimeString();
+                    const pnl = parseFloat(trade.realized_pnl || 0);
+                    const pnlClass = pnl > 0 ? 'text-binanceGreen' : (pnl < 0 ? 'text-binanceRed' : 'text-gray-300');
+                    const pnlText = pnl !== 0 ? (pnl >= 0 ? '+' : '') + formatCurrency(pnl) : '--';
+                    
+                    totalFees += parseFloat(trade.commission || 0);
+
+                    row.innerHTML = `
+                        <td class="py-2.5 font-mono">${timestamp}</td>
+                        <td class="py-2.5 font-bold">${trade.symbol}</td>
+                        <td class="py-2.5"><span class="${trade.side === 'BUY' ? 'text-binanceGreen' : 'text-binanceRed'}">${trade.side}</span></td>
+                        <td class="py-2.5">${trade.order_type}</td>
+                        <td class="py-2.5 font-mono">${trade.quantity}</td>
+                        <td class="py-2.5 font-mono">${formatCurrency(trade.price)}</td>
+                        <td class="py-2.5 text-right font-mono ${pnlClass}">${pnlText}</td>
+                    `;
+                    tbody.appendChild(row);
+                });
+
+                document.getElementById('stat-fees').innerText = formatCurrency(totalFees);
+            } catch (error) {
+                console.error("Failed to load bot trades list", error);
+            }
+        }
+
+        // --- Realtime Hub (SSE) ---
+        function initSSE() {
+            if (sseSource) sseSource.close();
+            sseSource = new EventSource('/api/stream');
+            
+            sseSource.onmessage = (event) => {
+                try {
+                    const wrapper = JSON.parse(event.data);
+                    handleSSEEvent(wrapper.event, wrapper.data);
+                } catch (e) {
+                    // Keepalive ticks
+                }
+            };
+        }
+
+        function handleSSEEvent(event, data) {
+            switch(event) {
+                case 'price_update':
+                    livePrices[data.symbol] = parseFloat(data.price);
+                    if (data.symbol === currentAsset) {
+                        document.getElementById('live-asset-price').innerText = formatCurrency(data.price);
+                        updateMinEntryDisplay();
+                    }
+                    break;
+
+                case 'strategy_toggle':
+                    const bot = botsState.find(b => b.name === data.name);
+                    if (bot) {
+                        bot.enabled = data.enabled;
+                        updateUIState();
+                        if (currentStrategy === data.name) {
+                            selectStrategy(data.name);
+                        }
+                    }
+                    break;
+
+                case 'strategy_allocation':
+                    const targetBot = botsState.find(b => b.name === data.name);
+                    if (targetBot) {
+                        targetBot.allocation = data.allocation;
+                        if (currentStrategy === data.name) {
+                            document.getElementById('strat-allocation-input').value = data.allocation;
+                        }
+                    }
+                    break;
+                    
+                case 'indicators_update':
+                    // data is status list from StrategyManager
+                    botsState = data || [];
+                    updateUIState();
+                    
+                    // refresh current details if indicators change
+                    const activeBot = botsState.find(b => b.name === currentStrategy);
+                    if (activeBot) {
+                        document.getElementById('stat-pnl').innerText = formatCurrency(activeBot.performance.total_pnl);
+                        document.getElementById('stat-win').innerText = `${activeBot.performance.win_rate.toFixed(2)}%`;
+                        document.getElementById('stat-trades').innerText = activeBot.performance.total_trades;
+                    }
+                    break;
+                    
+                case 'order_update':
+                    // Refresh trades logs and stats on new order execution
+                    showToast(`Alert: Trade updated for ${data.symbol}`, 'info');
+                    loadBotsData().then(() => selectStrategy(currentStrategy));
+                    break;
+            }
+        }
+
+        // --- Notifications Helper ---
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+            
+            const toast = document.createElement('div');
+            toast.className = `px-4 py-2 text-xs font-semibold rounded shadow-lg transition-all transform duration-300 translate-x-12 opacity-0 flex items-center justify-between border`;
+            
+            let bgStyles = 'bg-gray-800 text-white border-gray-600';
+            if (type === 'success') bgStyles = 'bg-binanceGreen/10 text-binanceGreen border-binanceGreen/30';
+            else if (type === 'error') bgStyles = 'bg-binanceRed/10 text-binanceRed border-binanceRed/30';
+            else if (type === 'info') bgStyles = 'bg-blue-600/10 text-blue-400 border-blue-600/30';
+            
+            toast.className += ` ${bgStyles}`;
+            toast.innerText = message;
+            
+            container.appendChild(toast);
+            
+            // animate slide-in
+            setTimeout(() => {
+                toast.classList.remove('translate-x-12', 'opacity-0');
+                toast.classList.add('translate-x-0', 'opacity-100');
+            }, 50);
+
+            // remove toast
+            setTimeout(() => {
+                toast.classList.remove('translate-x-0', 'opacity-100');
+                toast.classList.add('translate-x-12', 'opacity-0');
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        // --- Utilities ---
+        function formatCurrency(value) {
+            const val = parseFloat(value);
+            if (isNaN(val)) return '$0.00';
+            
+            let fractionDigits = 2;
+            if (val > 0 && val < 1) fractionDigits = 4;
+            else if (val >= 1 && val < 10) fractionDigits = 3;
+            
+            return '$' + val.toLocaleString('en-US', {
+                minimumFractionDigits: fractionDigits,
+                maximumFractionDigits: fractionDigits
+            });
+        }
+    </script>
+</body>
+</html>

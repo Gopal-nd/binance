@@ -1,7 +1,8 @@
 """Main entry point for the Binance Futures Trading Bot.
 
 Initializes the exchange client, websocket manager, database,
-risk manager, position tracker, and orders manager, then starts the FastAPI server.
+risk manager, position tracker, orders manager, and strategy manager,
+then starts the FastAPI server.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from exchange.websocket import WebSocketManager
 from trading.position_tracker import PositionTracker
 from trading.risk_manager import RiskManager
 from trading.order_manager import OrderManager
+from trading.strategy_manager import StrategyManager
 from server.app import create_app, broadcaster
 
 # ─── Setup Logging ──────────────────────────────────────────────────────────
@@ -45,6 +47,13 @@ order_manager = OrderManager(
     client=client,
     risk_manager=risk_manager,
     position_tracker=position_tracker
+)
+strategy_manager = StrategyManager(
+    client=client,
+    order_manager=order_manager,
+    position_tracker=position_tracker,
+    database=database,
+    ws_manager=ws_manager
 )
 
 # ─── WebSocket Callback Handlers ────────────────────────────────────────────
@@ -97,11 +106,20 @@ async def on_order_trade_update(data: dict) -> None:
     avg_price = float(o.get("ap", 0))
     stop_price = float(o.get("sp", 0))
     order_id = o.get("i")
-    client_order_id = o.get("c")
+    client_order_id = o.get("c", "")
     pnl = float(o.get("rp", 0))
     commission = float(o.get("n", 0))
 
     logger.info(f"WS Order Update: {symbol} {side} {status} qty={qty} avgPrice={avg_price} PnL={pnl}")
+
+    # Determine which strategy executed the order based on client_order_id prefix
+    strategy = 'manual'
+    if client_order_id.startswith("ema_"):
+        strategy = 'EMA_RSI_TREND'
+    elif client_order_id.startswith("bb_"):
+        strategy = 'BB_RSI_REVERSION'
+    elif client_order_id.startswith("sup_"):
+        strategy = 'SUPERTREND_MACD'
 
     # Log order to DB
     await database.log_order(
@@ -113,7 +131,8 @@ async def on_order_trade_update(data: dict) -> None:
         price=price if price > 0 else avg_price,
         stop_price=stop_price if stop_price > 0 else None,
         order_id=order_id,
-        client_order_id=client_order_id
+        client_order_id=client_order_id,
+        strategy=strategy,
     )
 
     if status == "FILLED":
@@ -127,7 +146,8 @@ async def on_order_trade_update(data: dict) -> None:
             realized_pnl=pnl,
             commission=commission,
             order_id=order_id,
-            client_order_id=client_order_id
+            client_order_id=client_order_id,
+            strategy=strategy,
         )
         if pnl != 0:
             risk_manager.record_pnl(pnl)
@@ -220,6 +240,9 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.exception("Failed to load initial position state from REST")
 
+    # Initialize Strategy Manager (Fetch past klines for technical indicators)
+    await strategy_manager.initialize()
+
     # Set up WebSocket Listen Key
     listen_key = await client.create_listen_key()
     logger.info("Created user data listen key")
@@ -227,12 +250,30 @@ async def lifespan(app: FastAPI):
     # Hook up WebSocket callback events
     ws_manager.on("markPrice", on_mark_price)
     ws_manager.on("kline", on_kline)
+    ws_manager.on("kline", strategy_manager.handle_websocket_kline) # Hook klines to strategies
     ws_manager.on("ORDER_TRADE_UPDATE", on_order_trade_update)
     ws_manager.on("ACCOUNT_UPDATE", on_account_update)
     ws_manager.on("listenKeyExpired", on_listen_key_expired)
 
-    # Connect websockets
-    await ws_manager.subscribe_market_streams(settings.pairs_list)
+    # Connect websockets (both default streams + strategy timeframe stream if different)
+    streams = list(settings.pairs_list)
+    await ws_manager.subscribe_market_streams(streams)
+    
+    # If strategy timeframe is not "1m" (default in subscribe_market_streams), subscribe to it!
+    # Wait, websocket.py subscribes to stream: "{symbol}@kline_1m".
+    # Let's check: if settings.timeframe is not "1m", we must subscribe to the timeframe-specific kline!
+    # Let's add that subscription logic:
+    if settings.timeframe != "1m":
+        extra_streams = [f"{s.lower()}@kline_{settings.timeframe}" for s in settings.pairs_list]
+        extra_url = f"{settings.ws_base_url}/stream?streams={'/'.join(extra_streams)}"
+        ws_manager._tasks.append(
+            asyncio.create_task(
+                ws_manager._connect_loop(f"market_{settings.timeframe}", extra_url),
+                name=f"ws-market-{settings.timeframe}"
+            )
+        )
+        logger.info(f"Subscribed to extra kline streams for timeframe: {settings.timeframe}")
+
     await ws_manager.subscribe_user_data(listen_key)
 
     # Start listen key keep-alive loop
@@ -275,7 +316,8 @@ app = create_app(
     position_tracker=position_tracker,
     risk_manager=risk_manager,
     database=database,
-    ws_manager=ws_manager
+    ws_manager=ws_manager,
+    strategy_manager=strategy_manager
 )
 
 app.router.lifespan_context = lifespan

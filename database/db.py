@@ -45,7 +45,8 @@ class Database:
                 commission REAL DEFAULT 0,
                 order_id INTEGER,
                 client_order_id TEXT,
-                status TEXT DEFAULT 'FILLED'
+                status TEXT DEFAULT 'FILLED',
+                strategy TEXT DEFAULT 'manual'
             );
 
             CREATE TABLE IF NOT EXISTS orders (
@@ -59,7 +60,8 @@ class Database:
                 stop_price REAL,
                 status TEXT NOT NULL,
                 order_id INTEGER UNIQUE,
-                client_order_id TEXT
+                client_order_id TEXT,
+                strategy TEXT DEFAULT 'manual'
             );
 
             CREATE TABLE IF NOT EXISTS daily_pnl (
@@ -72,9 +74,61 @@ class Database:
             CREATE INDEX IF NOT EXISTS idx_trades_symbol ON trades(symbol);
             CREATE INDEX IF NOT EXISTS idx_trades_timestamp ON trades(timestamp);
             CREATE INDEX IF NOT EXISTS idx_orders_symbol ON orders(symbol);
+            
+            CREATE TABLE IF NOT EXISTS strategy_config (
+                strategy TEXT PRIMARY KEY,
+                allocation REAL DEFAULT 10.0,
+                enabled INTEGER DEFAULT 0
+            );
         """)
         await self._db.commit()
+
+        # Database schema migrations
+        try:
+            await self._db.execute("ALTER TABLE trades ADD COLUMN strategy TEXT DEFAULT 'manual'")
+            await self._db.commit()
+        except Exception:
+            pass
+
+        try:
+            await self._db.execute("ALTER TABLE orders ADD COLUMN strategy TEXT DEFAULT 'manual'")
+            await self._db.commit()
+        except Exception:
+            pass
+
+        # Populate default strategy configs
+        try:
+            for strat in ["EMA_RSI_TREND", "BB_RSI_REVERSION", "SUPERTREND_MACD"]:
+                is_enabled = 1 if (strat == "EMA_RSI_TREND" and settings.auto_trading_enabled) else 0
+                await self._db.execute(
+                    "INSERT OR IGNORE INTO strategy_config (strategy, allocation, enabled) VALUES (?, 10.0, ?)",
+                    (strat, is_enabled),
+                )
+            await self._db.commit()
+        except Exception as e:
+            logger.error(f"Failed to populate default strategy configs: {e}")
+
         logger.info(f"Database initialized at {self.db_path}")
+
+    async def get_strategy_configs(self) -> dict[str, dict]:
+        """Fetch configurations for all strategies."""
+        if not self._db:
+            return {}
+        cursor = await self._db.execute("SELECT * FROM strategy_config")
+        rows = await cursor.fetchall()
+        return {row["strategy"]: {"allocation": row["allocation"], "enabled": bool(row["enabled"])} for row in rows}
+
+    async def save_strategy_config(self, strategy: str, allocation: float, enabled: bool) -> None:
+        """Save configuration details for a strategy."""
+        if not self._db:
+            return
+        await self._db.execute(
+            """INSERT INTO strategy_config (strategy, allocation, enabled)
+               VALUES (?, ?, ?)
+               ON CONFLICT(strategy) DO UPDATE SET allocation = ?, enabled = ?""",
+            (strategy, allocation, 1 if enabled else 0, allocation, 1 if enabled else 0),
+        )
+        await self._db.commit()
 
     async def close(self) -> None:
         """Close database connection."""
@@ -95,16 +149,17 @@ class Database:
         commission: float = 0,
         order_id: int | None = None,
         client_order_id: str | None = None,
+        strategy: str = 'manual',
     ) -> None:
         """Log a filled trade."""
         now = datetime.now(timezone.utc).isoformat()
         await self._db.execute(
             """INSERT INTO trades
                (timestamp, symbol, side, order_type, quantity, price,
-                realized_pnl, commission, order_id, client_order_id)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                realized_pnl, commission, order_id, client_order_id, strategy)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (now, symbol, side, order_type, quantity, price,
-             realized_pnl, commission, order_id, client_order_id),
+             realized_pnl, commission, order_id, client_order_id, strategy),
         )
         await self._db.commit()
 
@@ -132,17 +187,18 @@ class Database:
         stop_price: float | None = None,
         order_id: int | None = None,
         client_order_id: str | None = None,
+        strategy: str = 'manual',
     ) -> None:
         """Log or update an order."""
         now = datetime.now(timezone.utc).isoformat()
         await self._db.execute(
             """INSERT INTO orders
                (timestamp, symbol, side, order_type, quantity, price,
-                stop_price, status, order_id, client_order_id)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-               ON CONFLICT(order_id) DO UPDATE SET status = ?""",
+                stop_price, status, order_id, client_order_id, strategy)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(order_id) DO UPDATE SET status = ?, strategy = ?""",
             (now, symbol, side, order_type, quantity, price,
-             stop_price, status, order_id, client_order_id, status),
+             stop_price, status, order_id, client_order_id, strategy, status, strategy),
         )
         await self._db.commit()
 
@@ -188,3 +244,46 @@ class Database:
         )
         rows = await cursor.fetchall()
         return [dict(row) for row in rows]
+
+    async def get_trades_by_strategy(
+        self, strategy: str, limit: int = 50
+    ) -> list[dict]:
+        """Get trades for a specific strategy."""
+        cursor = await self._db.execute(
+            "SELECT * FROM trades WHERE strategy = ? ORDER BY id DESC LIMIT ?",
+            (strategy, limit),
+        )
+        rows = await cursor.fetchall()
+        return [dict(row) for row in rows]
+
+    async def get_strategy_performance(self, strategy: str) -> dict:
+        """Get performance statistics for a specific strategy."""
+        cursor = await self._db.execute(
+            """SELECT 
+                 COALESCE(SUM(realized_pnl), 0) as total_pnl,
+                 COALESCE(SUM(commission), 0) as total_commission,
+                 COUNT(*) as total_trades,
+                 SUM(CASE WHEN realized_pnl > 0 THEN 1 ELSE 0 END) as win_count
+               FROM trades 
+               WHERE strategy = ? AND realized_pnl != 0""",
+            (strategy,),
+        )
+        row = await cursor.fetchone()
+        if not row or row["total_trades"] == 0:
+            return {
+                "total_pnl": 0.0,
+                "total_commission": 0.0,
+                "total_trades": 0,
+                "win_rate": 0.0,
+            }
+        
+        total_trades = row["total_trades"]
+        win_count = row["win_count"] or 0
+        win_rate = (win_count / total_trades) * 100 if total_trades > 0 else 0.0
+        
+        return {
+            "total_pnl": round(row["total_pnl"], 4),
+            "total_commission": round(row["total_commission"], 4),
+            "total_trades": total_trades,
+            "win_rate": round(win_rate, 2),
+        }

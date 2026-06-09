@@ -66,18 +66,9 @@ class OrderManager:
         price: float | None = None,
         stop_loss: float | None = None,
         take_profit: float | None = None,
+        new_client_order_id: str | None = None,
     ) -> dict[str, Any]:
-        """Open a LONG position (BUY).
-
-        Args:
-            symbol: e.g., "SOLUSDT"
-            usdt_amount: Position size in USDT (auto-calculates quantity)
-            quantity: Exact quantity (overrides usdt_amount)
-            order_type: "MARKET" or "LIMIT"
-            price: Required for LIMIT orders
-            stop_loss: Stop-loss price (places STOP_MARKET order)
-            take_profit: Take-profit price (places TAKE_PROFIT_MARKET order)
-        """
+        """Open a LONG position (BUY)."""
         return await self._open_position(
             symbol=symbol,
             side="BUY",
@@ -87,6 +78,7 @@ class OrderManager:
             price=price,
             stop_loss=stop_loss,
             take_profit=take_profit,
+            new_client_order_id=new_client_order_id,
         )
 
     async def open_short(
@@ -98,6 +90,7 @@ class OrderManager:
         price: float | None = None,
         stop_loss: float | None = None,
         take_profit: float | None = None,
+        new_client_order_id: str | None = None,
     ) -> dict[str, Any]:
         """Open a SHORT position (SELL)."""
         return await self._open_position(
@@ -109,6 +102,7 @@ class OrderManager:
             price=price,
             stop_loss=stop_loss,
             take_profit=take_profit,
+            new_client_order_id=new_client_order_id,
         )
 
     async def _open_position(
@@ -121,6 +115,7 @@ class OrderManager:
         price: float | None = None,
         stop_loss: float | None = None,
         take_profit: float | None = None,
+        new_client_order_id: str | None = None,
     ) -> dict[str, Any]:
         """Internal: open a position with risk checks."""
         # Calculate quantity if USDT amount provided
@@ -135,9 +130,6 @@ class OrderManager:
 
         # Risk checks
         balance = await self.get_available_balance()
-        margin_needed = usdt_amount / self.risk.max_position_usdt * (
-            usdt_amount / 20  # rough margin estimate with leverage
-        )
         allowed, reason = self.risk.check_order(
             position_usdt=usdt_amount,
             current_open_positions=self.positions.open_count,
@@ -156,6 +148,7 @@ class OrderManager:
             quantity=quantity,
             price=price,
             time_in_force=time_in_force,
+            new_client_order_id=new_client_order_id,
         )
         logger.info(f"Order placed: {result}")
 
