@@ -42,6 +42,7 @@ class BinanceClient:
         self._exchange_info: dict[str, Any] | None = None
         self._symbol_info: dict[str, dict] = {}
         self._client: httpx.AsyncClient | None = None
+        self._price_cache: dict[str, float] = {}
         # Rate limiting
         self._request_weight_used: int = 0
         self._order_count_10s: int = 0
@@ -192,12 +193,32 @@ class BinanceClient:
             return 3
         return info.get("quantityPrecision", 3)
 
+    def set_cached_price(self, symbol: str, price: float) -> None:
+        """Update the local price cache (e.g. from WebSocket)."""
+        self._price_cache[symbol] = price
+
     async def get_ticker_price(self, symbol: str | None = None) -> Any:
         """Get latest price for a symbol or all symbols."""
         params = {}
         if symbol:
             params["symbol"] = symbol
-        return await self._request("GET", "/fapi/v1/ticker/price", params)
+        
+        try:
+            res = await self._request("GET", "/fapi/v1/ticker/price", params)
+            if symbol and isinstance(res, dict) and "price" in res:
+                self._price_cache[symbol] = float(res["price"])
+            elif isinstance(res, list):
+                for item in res:
+                    sym = item.get("symbol")
+                    p = item.get("price")
+                    if sym and p:
+                        self._price_cache[sym] = float(p)
+            return res
+        except Exception as e:
+            if symbol and symbol in self._price_cache:
+                logger.warning(f"REST price fetch failed for {symbol}: {e}. Falling back to cached price: {self._price_cache[symbol]}")
+                return {"symbol": symbol, "price": str(self._price_cache[symbol])}
+            raise
 
     async def get_mark_price(self, symbol: str | None = None) -> Any:
         """Get mark price and funding rate."""
@@ -311,11 +332,10 @@ class BinanceClient:
                 # Required for algo orders
                 params["timeInForce"] = "GTE_GTC"
 
-            # CRITICAL: Use MARK_PRICE so SL/TP triggers based on mark price
-            # Default is CONTRACT_PRICE which can diverge and cause SL/TP to not trigger
-            params["workingType"] = "MARK_PRICE"
+            # Use CONTRACT_PRICE (Last Price) so SL/TP triggers based on actual traded market price (chart price)
+            params["workingType"] = "CONTRACT_PRICE"
                 
-            logger.info(f"Placing algo order: {side} {order_type} {symbol} trigger={stop_price} workingType=MARK_PRICE")
+            logger.info(f"Placing algo order: {side} {order_type} {symbol} trigger={stop_price} workingType=CONTRACT_PRICE")
             try:
                 result = await self._request("POST", "/fapi/v1/algoOrder", params, signed=True)
                 logger.info(f"Algo order placed successfully: algoId={result.get('algoId', result.get('orderId', 'unknown'))}")
@@ -365,14 +385,22 @@ class BinanceClient:
     async def cancel_order(
         self, symbol: str, order_id: int | None = None,
         client_order_id: str | None = None,
+        is_algo: bool = False,
     ) -> dict[str, Any]:
-        """Cancel an open order."""
+        """Cancel an open standard or algo order."""
         params: dict[str, Any] = {"symbol": symbol}
-        if order_id:
-            params["orderId"] = order_id
-        if client_order_id:
-            params["origClientOrderId"] = client_order_id
-        return await self._request("DELETE", "/fapi/v1/order", params, signed=True)
+        if is_algo:
+            if order_id:
+                params["algoId"] = order_id
+            if client_order_id:
+                params["clientAlgoId"] = client_order_id
+            return await self._request("DELETE", "/fapi/v1/algoOrder", params, signed=True)
+        else:
+            if order_id:
+                params["orderId"] = order_id
+            if client_order_id:
+                params["origClientOrderId"] = client_order_id
+            return await self._request("DELETE", "/fapi/v1/order", params, signed=True)
 
     async def cancel_all_orders(self, symbol: str) -> dict[str, Any]:
         """Cancel all open standard and algo orders for a symbol."""
@@ -412,7 +440,7 @@ class BinanceClient:
             params["symbol"] = symbol
         try:
             res = await self._request(
-                "GET", "/fapi/v1/algoOpenOrders", params, signed=True
+                "GET", "/fapi/v1/openAlgoOrders", params, signed=True
             )
             if isinstance(res, dict) and "orders" in res:
                 return res["orders"]

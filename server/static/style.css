@@ -835,3 +835,86 @@ tr:last-child td {
 ::-webkit-scrollbar-thumb:hover {
     background: var(--text-tertiary);
 }
+
+/* --- Kill Switch Banner & Pulsing Active State --- */
+.kill-switch-banner {
+    background: linear-gradient(135deg, rgba(246, 70, 93, 0.15) 0%, rgba(246, 70, 93, 0.25) 100%);
+    border: 1px solid rgba(246, 70, 93, 0.4);
+    border-radius: var(--radius-md, 8px);
+    margin: 16px 24px 0 24px;
+    padding: 12px 20px;
+    box-shadow: 0 4px 20px rgba(246, 70, 93, 0.15);
+    backdrop-filter: blur(8px);
+    animation: fadeInDown 0.3s ease-out;
+}
+
+@keyframes fadeInDown {
+    from {
+        opacity: 0;
+        transform: translateY(-10px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.kill-switch-banner .banner-content {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+
+.kill-switch-banner .banner-text {
+    color: #FF6B7A;
+    font-size: 13px;
+    flex-grow: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.kill-switch-banner .btn-deactivate {
+    background: #0ECB81;
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    padding: 6px 16px;
+    font-weight: 600;
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.2s;
+    box-shadow: 0 2px 8px rgba(14, 203, 129, 0.3);
+}
+
+.kill-switch-banner .btn-deactivate:hover {
+    background: #0B9B62;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(14, 203, 129, 0.5);
+}
+
+.kill-switch-banner .btn-deactivate:active {
+    transform: translateY(0);
+}
+
+.btn-kill.active {
+    background: var(--red);
+    color: #fff;
+    border-color: var(--red);
+    box-shadow: 0 0 20px rgba(246, 70, 93, 0.4);
+    animation: pulseRed 2s infinite;
+}
+
+@keyframes pulseRed {
+    0% {
+        box-shadow: 0 0 0 0 rgba(246, 70, 93, 0.7);
+    }
+    70% {
+        box-shadow: 0 0 0 10px rgba(246, 70, 93, 0);
+    }
+    100% {
+        box-shadow: 0 0 0 0 rgba(246, 70, 93, 0);
+    }
+}

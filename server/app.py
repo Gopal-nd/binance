@@ -58,7 +58,10 @@ class EventBroadcaster:
         return q
 
     def unsubscribe(self, q: asyncio.Queue) -> None:
-        self._queues.remove(q)
+        try:
+            self._queues.remove(q)
+        except ValueError:
+            pass
 
     async def broadcast(self, event: str, data: Any) -> None:
         payload = json.dumps({"event": event, "data": data})
@@ -218,10 +221,46 @@ def create_app(
 
     @app.get("/api/orders")
     async def get_orders():
-        """Get open orders from Binance."""
+        """Get open orders from Binance (standard + algo conditional)."""
         try:
-            orders = await exchange_client.get_open_orders()
-            return {"orders": orders}
+            # Fetch standard open orders
+            std_orders = await exchange_client.get_open_orders()
+            formatted_orders = []
+            
+            for o in std_orders:
+                formatted_orders.append({
+                    "symbol": o.get("symbol"),
+                    "orderId": o.get("orderId"),
+                    "clientOrderId": o.get("clientOrderId"),
+                    "side": o.get("side"),
+                    "type": o.get("type"),
+                    "origQty": o.get("origQty"),
+                    "price": float(o.get("price") or 0.0),
+                    "stopPrice": float(o.get("stopPrice") or 0.0),
+                    "status": o.get("status"),
+                    "isAlgo": False
+                })
+            
+            # Fetch open algo orders (Stop Loss / Take Profit)
+            try:
+                algo_orders = await exchange_client.get_open_algo_orders()
+                for o in algo_orders:
+                    formatted_orders.append({
+                        "symbol": o.get("symbol"),
+                        "orderId": o.get("algoId"),
+                        "clientOrderId": o.get("clientAlgoId"),
+                        "side": o.get("side"),
+                        "type": o.get("type"),
+                        "origQty": o.get("quantity"),
+                        "price": float(o.get("price") or 0.0),
+                        "stopPrice": float(o.get("triggerPrice") or 0.0),
+                        "status": o.get("algoStatus"),
+                        "isAlgo": True
+                    })
+            except Exception as ae:
+                logger.warning(f"Failed to fetch open algo orders: {ae}")
+                
+            return {"orders": formatted_orders}
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e))
 
@@ -262,10 +301,10 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(e))
 
     @app.delete("/api/order/{symbol}/{order_id}")
-    async def cancel_order(symbol: str, order_id: int):
+    async def cancel_order(symbol: str, order_id: int, is_algo: bool = False):
         """Cancel a specific order."""
         try:
-            result = await exchange_client.cancel_order(symbol, order_id=order_id)
+            result = await exchange_client.cancel_order(symbol, order_id=order_id, is_algo=is_algo)
             await broadcaster.broadcast("order_cancelled", result)
             return result
         except Exception as e:
@@ -299,6 +338,7 @@ def create_app(
     async def deactivate_kill_switch():
         """Deactivate the kill switch to resume trading."""
         risk_manager.deactivate_kill_switch()
+        await broadcaster.broadcast("kill_switch_deactivated", {"status": "deactivated"})
         return {"status": "deactivated"}
 
     # ─── Risk ────────────────────────────────────────────────────────

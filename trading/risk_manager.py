@@ -101,10 +101,11 @@ class RiskManager:
                 f"(limit: {self.max_open_positions})"
             )
 
-        # Available balance
-        if position_usdt > available_balance:
+        # Available balance (required margin with leverage)
+        required_margin = position_usdt / settings.default_leverage
+        if required_margin > available_balance:
             return False, (
-                f"Insufficient balance: need {position_usdt:.2f} USDT "
+                f"Insufficient balance: need {required_margin:.2f} USDT margin "
                 f"but only {available_balance:.2f} USDT available"
             )
 

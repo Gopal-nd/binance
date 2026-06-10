@@ -18,6 +18,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     await loadConfig();
     initChart();
     await loadInitialData();
+    await updateRiskStatus();
     initSSE();
     setupEventListeners();
 });
@@ -127,6 +128,7 @@ async function loadInitialData() {
     await refreshOrders();
     await refreshTrades();
     await refreshPnl();
+    await updateRiskStatus();
 }
 
 // --- Event Listeners Setup ---
@@ -322,7 +324,7 @@ function renderOrdersTable(orders) {
             <td>${order.stopPrice > 0 ? formatCurrency(order.stopPrice) : '--'}</td>
             <td><span class="badge" style="background: rgba(255,255,255,0.05); color: #fff;">${order.status}</span></td>
             <td>
-                <button class="btn-cancel-order" onclick="cancelOrder('${order.symbol}', ${order.orderId})">Cancel</button>
+                <button class="btn-cancel-order" onclick="cancelOrder('${order.symbol}', ${order.orderId}, ${order.isAlgo})">Cancel</button>
             </td>
         `;
         tbody.appendChild(row);
@@ -506,10 +508,10 @@ async function closePosition(symbol) {
     }
 }
 
-async function cancelOrder(symbol, orderId) {
+async function cancelOrder(symbol, orderId, isAlgo = false) {
     try {
         showToast(`Cancelling order...`, 'info');
-        const response = await fetch(`/api/order/${symbol}/${orderId}`, {
+        const response = await fetch(`/api/order/${symbol}/${orderId}?is_algo=${isAlgo}`, {
             method: 'DELETE'
         });
         const result = await response.json();
@@ -549,6 +551,56 @@ async function killSwitch() {
     }
 }
 
+async function deactivateKillSwitch() {
+    try {
+        showToast('Deactivating Kill Switch...', 'info');
+        const response = await fetch('/api/kill-switch/deactivate', { method: 'POST' });
+        const result = await response.json();
+        if (!response.ok) {
+            showToast(result.detail || 'Failed to deactivate kill switch', 'error');
+        } else {
+            showToast('Kill Switch Deactivated. Trading resumed.', 'success');
+            await updateRiskStatus();
+        }
+    } catch (error) {
+        showToast('Error deactivating kill switch', 'error');
+        console.error(error);
+    }
+}
+
+async function updateRiskStatus() {
+    try {
+        const response = await fetch('/api/risk');
+        const data = await response.json();
+        const banner = document.getElementById('kill-switch-banner');
+        if (banner) {
+            if (data.kill_switch_active) {
+                banner.classList.remove('hidden');
+                const btnKill = document.getElementById('btn-kill-switch');
+                if (btnKill) {
+                    btnKill.classList.add('active');
+                    btnKill.innerHTML = `
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+                        Kill Switch Active
+                    `;
+                }
+            } else {
+                banner.classList.add('hidden');
+                const btnKill = document.getElementById('btn-kill-switch');
+                if (btnKill) {
+                    btnKill.classList.remove('active');
+                    btnKill.innerHTML = `
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+                        Emergency Close All
+                    `;
+                }
+            }
+        }
+    } catch (error) {
+        console.error('Failed to update risk status:', error);
+    }
+}
+
 // --- Bind globally to avoid scoping issues with inline onclick attributes ---
 window.closePosition = closePosition;
 window.cancelOrder = cancelOrder;
@@ -557,6 +609,7 @@ window.setOrderType = setOrderType;
 window.setAmount = setAmount;
 window.placeOrder = placeOrder;
 window.killSwitch = killSwitch;
+window.deactivateKillSwitch = deactivateKillSwitch;
 window.refreshPositions = refreshPositions;
 window.refreshOrders = refreshOrders;
 
@@ -705,6 +758,12 @@ function handleSSEEvent(event, data) {
             updateAccount();
             refreshTrades();
             refreshPnl();
+            updateRiskStatus();
+            break;
+
+        case 'kill_switch_deactivated':
+            showToast('Kill Switch Deactivated. Trading resumed.', 'success');
+            updateRiskStatus();
             break;
             
         default:

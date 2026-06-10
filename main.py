@@ -65,6 +65,7 @@ async def on_mark_price(data: dict) -> None:
         return
     price = float(data.get("p", 0))
     position_tracker.update_mark_price(symbol, price)
+    client.set_cached_price(symbol, price)
     
     # Broadcast to SSE clients
     await broadcaster.broadcast("price_update", {
@@ -170,11 +171,15 @@ async def on_order_trade_update(data: dict) -> None:
         if pnl != 0:
             risk_manager.record_pnl(pnl)
 
-        # If the position is now closed, clean up strategy state on position
-        if pos and not pos.is_open:
-            pos.strategy = "manual"
-            pos.stop_loss = 0.0
-            pos.take_profit = 0.0
+        # If the position is now closed, clean up strategy state on position and cancel orders
+        if not pos or not pos.is_open:
+            if pos:
+                pos.strategy = "manual"
+                pos.stop_loss = 0.0
+                pos.take_profit = 0.0
+            position_tracker._pending_sl_tp.pop(symbol, None)
+            logger.info(f"Position for {symbol} is closed/empty. Cancelling remaining open orders.")
+            asyncio.create_task(client.cancel_all_orders(symbol))
         elif pos and strategy != 'manual':
             # Entry order filled – bind the strategy name to the position
             pos.strategy = strategy
@@ -187,6 +192,63 @@ async def on_order_trade_update(data: dict) -> None:
         "side": side,
         "qty": qty,
         "price": avg_price if status == "FILLED" else price,
+    })
+
+async def on_algo_update(data: dict) -> None:
+    """Handle algo order updates from Binance (Stop Loss / Take Profit)."""
+    o = data.get("o", {})
+    symbol = o.get("s")
+    if not symbol:
+        return
+        
+    side = o.get("S", "")
+    order_type = o.get("o", "")
+    status = o.get("X", "")
+    qty = float(o.get("q", 0))
+    algo_id = o.get("aid")
+    client_algo_id = o.get("caid", "")
+    stop_price = float(o.get("tp") or o.get("sp") or 0.0)
+    price = float(o.get("p") or 0.0)
+
+    logger.info(f"WS Algo Order Update: {symbol} {side} {status} qty={qty} algoId={algo_id} clientAlgoId={client_algo_id}")
+
+    # Determine strategy name from clientAlgoId prefix or active position
+    pos = position_tracker.get_position(symbol)
+    pos_strategy = pos.strategy if pos else "manual"
+
+    strategy = 'manual'
+    if client_algo_id.startswith("ema_"):
+        strategy = 'EMA_RSI_TREND'
+    elif client_algo_id.startswith("bb_"):
+        strategy = 'BB_RSI_REVERSION'
+    elif client_algo_id.startswith("sup_"):
+        strategy = 'SUPERTREND_MACD'
+
+    if strategy == 'manual' and pos_strategy != 'manual':
+        strategy = pos_strategy
+
+    # Log/update order in DB
+    await database.log_order(
+        symbol=symbol,
+        side=side,
+        order_type=order_type,
+        status=status,
+        quantity=qty,
+        price=price if price > 0 else None,
+        stop_price=stop_price if stop_price > 0 else None,
+        order_id=algo_id,
+        client_order_id=client_algo_id,
+        strategy=strategy,
+    )
+
+    # Broadcast update to web app
+    await broadcaster.broadcast("order_update", {
+        "symbol": symbol,
+        "orderId": algo_id,
+        "status": status,
+        "side": side,
+        "qty": qty,
+        "price": 0.0,
     })
 
 async def on_account_update(data: dict) -> None:
@@ -202,6 +264,7 @@ async def on_account_update(data: dict) -> None:
     for sym in closed_symbols:
         logger.info(f"Position for {sym} closed. Cancelling all remaining open orders for this pair.")
         asyncio.create_task(client.cancel_all_orders(sym))
+        position_tracker._pending_sl_tp.pop(sym, None)
     
     # Broadcast positions list
     positions = [p.to_dict() for p in position_tracker.get_open_positions()]
@@ -276,11 +339,22 @@ async def lifespan(app: FastAPI):
         
         # Recover strategy names and stop-loss/take-profit from trade history and open algo orders
         for pos in position_tracker.get_open_positions():
-            # 1. Recover strategy from recent trades
+            # 1. Recover strategy and SL/TP from recent trades
             recent_trades = await database.get_trades_by_symbol(pos.symbol, 1)
             if recent_trades:
-                pos.strategy = recent_trades[0].get("strategy", "manual")
+                trade = recent_trades[0]
+                pos.strategy = trade.get("strategy", "manual")
                 logger.info(f"Recovered strategy '{pos.strategy}' for open position on {pos.symbol}")
+                
+                # Recover stop_loss and take_profit from trade history if stored
+                sl = float(trade.get("stop_loss") or 0.0)
+                tp = float(trade.get("take_profit") or 0.0)
+                if sl > 0:
+                    pos.stop_loss = sl
+                    logger.info(f"Recovered stop_loss {sl} for {pos.symbol} from trade history")
+                if tp > 0:
+                    pos.take_profit = tp
+                    logger.info(f"Recovered take_profit {tp} for {pos.symbol} from trade history")
             
             # 2. Recover stop_loss and take_profit from open algo orders
             algo_orders = await client.get_open_algo_orders(pos.symbol)
@@ -294,6 +368,23 @@ async def lifespan(app: FastAPI):
                     elif o_type in ["TAKE_PROFIT", "TAKE_PROFIT_MARKET"]:
                         pos.take_profit = trig_price
                         logger.info(f"Recovered take_profit {trig_price} for {pos.symbol} from open algo order")
+
+            # 3. If stop_loss or take_profit still not recovered, recover from standard open orders
+            if pos.stop_loss == 0.0 or pos.take_profit == 0.0:
+                try:
+                    open_orders = await client.get_open_orders(pos.symbol)
+                    for order in open_orders:
+                        o_type = order.get("type", "")
+                        stop_pr = float(order.get("stopPrice", 0))
+                        if stop_pr > 0:
+                            if o_type in ["STOP", "STOP_MARKET"] and pos.stop_loss == 0.0:
+                                pos.stop_loss = stop_pr
+                                logger.info(f"Recovered stop_loss {stop_pr} for {pos.symbol} from standard open order")
+                            elif o_type in ["TAKE_PROFIT", "TAKE_PROFIT_MARKET"] and pos.take_profit == 0.0:
+                                pos.take_profit = stop_pr
+                                logger.info(f"Recovered take_profit {stop_pr} for {pos.symbol} from standard open order")
+                except Exception as e:
+                    logger.warning(f"Failed to fetch standard open orders for recovery of {pos.symbol}: {e}")
                 
         logger.info(f"Synchronized positions: {len(position_tracker.get_open_positions())} open")
     except Exception as e:
@@ -311,6 +402,7 @@ async def lifespan(app: FastAPI):
     ws_manager.on("kline", on_kline)
     ws_manager.on("kline", strategy_manager.handle_websocket_kline) # Hook klines to strategies
     ws_manager.on("ORDER_TRADE_UPDATE", on_order_trade_update)
+    ws_manager.on("ALGO_UPDATE", on_algo_update)
     ws_manager.on("ACCOUNT_UPDATE", on_account_update)
     ws_manager.on("listenKeyExpired", on_listen_key_expired)
 

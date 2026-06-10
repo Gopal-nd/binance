@@ -265,10 +265,16 @@ class Database:
         self, strategy: str, limit: int = 50
     ) -> list[dict]:
         """Get trades for a specific strategy."""
-        cursor = await self._db.execute(
-            "SELECT * FROM trades WHERE strategy = ? ORDER BY id DESC LIMIT ?",
-            (strategy, limit),
-        )
+        if strategy.upper() == "ALL":
+            cursor = await self._db.execute(
+                "SELECT * FROM trades ORDER BY id DESC LIMIT ?",
+                (limit,),
+            )
+        else:
+            cursor = await self._db.execute(
+                "SELECT * FROM trades WHERE strategy = ? ORDER BY id DESC LIMIT ?",
+                (strategy, limit),
+            )
         rows = await cursor.fetchall()
         return [dict(row) for row in rows]
 

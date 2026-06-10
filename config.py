@@ -36,7 +36,7 @@ class Settings(BaseSettings):
 
     # --- Server ---
     host: str = Field(default="0.0.0.0")
-    port: int = Field(default=8000)
+    port: int = Field(default=9005)
 
     # --- Derived ---
     @property

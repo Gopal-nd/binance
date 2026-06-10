@@ -1,0 +1,112 @@
+INFO:     Started server process [354619]
+INFO:     Waiting for application startup.
+2026-06-09 22:04:15,779 [INFO] bot.main: Initializing DB and loading configurations...
+2026-06-09 22:04:15,781 [INFO] bot.db: Database initialized at /home/gopal/bot/binance/data/bot.db
+INFO:     Started server process [360640]
+INFO:     Waiting for application startup.
+2026-06-09 22:30:40,363 [INFO] bot.main: Initializing DB and loading configurations...
+2026-06-09 22:30:40,365 [INFO] bot.db: Database initialized at /home/gopal/bot/binance/data/bot.db
+2026-06-09 22:30:40,760 [INFO] httpx: HTTP Request: GET https://testnet.binancefuture.com/fapi/v1/time "HTTP/1.1 200 OK"
+2026-06-09 22:30:40,761 [INFO] bot.exchange: Time offset: -45ms
+2026-06-09 22:30:40,952 [INFO] httpx: HTTP Request: GET https://testnet.binancefuture.com/fapi/v1/exchangeInfo "HTTP/1.1 200 OK"
+2026-06-09 22:30:41,214 [INFO] httpx: HTTP Request: POST https://testnet.binancefuture.com/fapi/v1/leverage?symbol=BTCUSDT&leverage=20&timestamp=1781024440960&recvWindow=5000&signature=464de0b0ec8eef5e7e56bb1ac8563f79245eebefb714efa0f6a69d901927561b "HTTP/1.1 200 OK"
+2026-06-09 22:30:41,215 [INFO] bot.main: Set leverage to 20x for BTCUSDT
+2026-06-09 22:30:41,355 [INFO] httpx: HTTP Request: POST https://testnet.binancefuture.com/fapi/v1/marginType?symbol=BTCUSDT&marginType=CROSSED&timestamp=1781024441170&recvWindow=5000&signature=cd6d078c20c43fad0e278f34dc39e741d93488e912aff5d53f166ecaa62adc93 "HTTP/1.1 400 Bad Request"
+2026-06-09 22:30:41,356 [INFO] bot.main: Set margin type to CROSSED for BTCUSDT
+2026-06-09 22:30:41,732 [INFO] httpx: HTTP Request: POST https://testnet.binancefuture.com/fapi/v1/leverage?symbol=ETHUSDT&leverage=20&timestamp=1781024441311&recvWindow=5000&signature=5d029a91bdd7997aed7114ae5f057108bf199d08d52d57c3138fd2b11e50211f "HTTP/1.1 200 OK"
+2026-06-09 22:30:41,734 [INFO] bot.main: Set leverage to 20x for ETHUSDT
+2026-06-09 22:30:42,479 [INFO] httpx: HTTP Request: POST https://testnet.binancefuture.com/fapi/v1/marginType?symbol=ETHUSDT&marginType=CROSSED&timestamp=1781024441689&recvWindow=5000&signature=b1c06afce2b595d4056ec28312c9c84e4450aeedfc84065d494cc16d2861031e "HTTP/1.1 400 Bad Request"
+2026-06-09 22:30:42,480 [INFO] bot.main: Set margin type to CROSSED for ETHUSDT
+2026-06-09 22:30:42,705 [INFO] httpx: HTTP Request: POST https://testnet.binancefuture.com/fapi/v1/leverage?symbol=SOLUSDT&leverage=20&timestamp=1781024442435&recvWindow=5000&signature=a12167705e16df94f598adc6c1c0d5f1f9d4e020fe801b2aa36c4c106b016b57 "HTTP/1.1 200 OK"
+2026-06-09 22:30:42,706 [INFO] bot.main: Set leverage to 20x for SOLUSDT
+2026-06-09 22:30:43,108 [INFO] httpx: HTTP Request: POST https://testnet.binancefuture.com/fapi/v1/marginType?symbol=SOLUSDT&marginType=CROSSED&timestamp=1781024442661&recvWindow=5000&signature=b1b07dd9fa186f7ec82e6a3ed70cec20b05260d3dc29e9074b94714e788cf9c2 "HTTP/1.1 400 Bad Request"
+2026-06-09 22:30:43,109 [INFO] bot.main: Set margin type to CROSSED for SOLUSDT
+2026-06-09 22:30:43,551 [INFO] httpx: HTTP Request: POST https://testnet.binancefuture.com/fapi/v1/leverage?symbol=ZECUSDT&leverage=20&timestamp=1781024443064&recvWindow=5000&signature=c3437a50c6a8495a295d9bb5b28fc7e3d301102708e08bbdf2c5c521e8e45b88 "HTTP/1.1 200 OK"
+2026-06-09 22:30:43,552 [INFO] bot.main: Set leverage to 20x for ZECUSDT
+2026-06-09 22:30:43,697 [INFO] httpx: HTTP Request: POST https://testnet.binancefuture.com/fapi/v1/marginType?symbol=ZECUSDT&marginType=CROSSED&timestamp=1781024443507&recvWindow=5000&signature=43ffc1749c0191141048649c1b1f4d0d5baac0e0b2f94bd7eeb0d7f50169894c "HTTP/1.1 400 Bad Request"
+2026-06-09 22:30:43,698 [INFO] bot.main: Set margin type to CROSSED for ZECUSDT
+2026-06-09 22:30:43,855 [INFO] httpx: HTTP Request: POST https://testnet.binancefuture.com/fapi/v1/leverage?symbol=HYPEUSDT&leverage=20&timestamp=1781024443653&recvWindow=5000&signature=fa9d9b1c4c9a613a63f0088a9e4499c09f2d9bf6174f8ca1f90b839d3ce9d15f "HTTP/1.1 200 OK"
+2026-06-09 22:30:43,856 [INFO] bot.main: Set leverage to 20x for HYPEUSDT
+2026-06-09 22:30:44,004 [INFO] httpx: HTTP Request: POST https://testnet.binancefuture.com/fapi/v1/marginType?symbol=HYPEUSDT&marginType=CROSSED&timestamp=1781024443811&recvWindow=5000&signature=c6af3a21f9a271d6e5c50a832b430cb6ed171ece6b048d9ce7ba9f5abf67cac1 "HTTP/1.1 400 Bad Request"
+2026-06-09 22:30:44,005 [INFO] bot.main: Set margin type to CROSSED for HYPEUSDT
+2026-06-09 22:30:44,184 [INFO] httpx: HTTP Request: POST https://testnet.binancefuture.com/fapi/v1/leverage?symbol=XRPUSDT&leverage=20&timestamp=1781024443960&recvWindow=5000&signature=427a44e2f3505a1d0ea078fc45208490e003a21385e6496303bec064d97c78df "HTTP/1.1 200 OK"
+2026-06-09 22:30:44,519 [INFO] bot.main: Set leverage to 20x for XRPUSDT
+2026-06-09 22:30:45,233 [INFO] httpx: HTTP Request: POST https://testnet.binancefuture.com/fapi/v1/marginType?symbol=XRPUSDT&marginType=CROSSED&timestamp=1781024444474&recvWindow=5000&signature=dcf5729e61700ec90157eb0f1994096f0aaa694bc78f7e0130bd8305d3691a0e "HTTP/1.1 400 Bad Request"
+2026-06-09 22:30:45,234 [INFO] bot.main: Set margin type to CROSSED for XRPUSDT
+2026-06-09 22:30:45,374 [INFO] httpx: HTTP Request: POST https://testnet.binancefuture.com/fapi/v1/leverage?symbol=WLDUSDT&leverage=20&timestamp=1781024445189&recvWindow=5000&signature=a1536d0e3c23c3ec3758a24e5a9d7ca25b4a6d66022d638c8506dc7fe6f5026a "HTTP/1.1 200 OK"
+2026-06-09 22:30:45,375 [INFO] bot.main: Set leverage to 20x for WLDUSDT
+2026-06-09 22:30:45,534 [INFO] httpx: HTTP Request: POST https://testnet.binancefuture.com/fapi/v1/marginType?symbol=WLDUSDT&marginType=CROSSED&timestamp=1781024445330&recvWindow=5000&signature=36eec68f9f24be68d64677a64e02545f196c938e2387ac427d5aa904a91185ee "HTTP/1.1 400 Bad Request"
+2026-06-09 22:30:45,535 [INFO] bot.main: Set margin type to CROSSED for WLDUSDT
+2026-06-09 22:30:46,119 [INFO] httpx: HTTP Request: POST https://testnet.binancefuture.com/fapi/v1/leverage?symbol=DOGEUSDT&leverage=20&timestamp=1781024445490&recvWindow=5000&signature=f0d963c6379fe17b533751a7274c46385a62f59efe4fea41f092f438eeebb153 "HTTP/1.1 200 OK"
+2026-06-09 22:30:46,120 [INFO] bot.main: Set leverage to 20x for DOGEUSDT
+2026-06-09 22:30:47,200 [INFO] httpx: HTTP Request: POST https://testnet.binancefuture.com/fapi/v1/marginType?symbol=DOGEUSDT&marginType=CROSSED&timestamp=1781024446075&recvWindow=5000&signature=5438eadcad453e583bfc03e1998327dca5958aa579176325b7ca47794d3a9967 "HTTP/1.1 400 Bad Request"
+2026-06-09 22:30:47,201 [INFO] bot.main: Set margin type to CROSSED for DOGEUSDT
+2026-06-09 22:30:47,577 [INFO] httpx: HTTP Request: POST https://testnet.binancefuture.com/fapi/v1/leverage?symbol=BNBUSDT&leverage=20&timestamp=1781024447156&recvWindow=5000&signature=ad26b5b3be06ccdd6140a42a510b0fe8df631e9a8b1182c01f8c370473bac3da "HTTP/1.1 200 OK"
+2026-06-09 22:30:47,945 [INFO] bot.main: Set leverage to 20x for BNBUSDT
+2026-06-09 22:30:48,082 [INFO] httpx: HTTP Request: POST https://testnet.binancefuture.com/fapi/v1/marginType?symbol=BNBUSDT&marginType=CROSSED&timestamp=1781024447900&recvWindow=5000&signature=9240103a180f73ff99f64072562999e216020cf90ec33e80f442efe4c7862a24 "HTTP/1.1 400 Bad Request"
+2026-06-09 22:30:48,083 [INFO] bot.main: Set margin type to CROSSED for BNBUSDT
+2026-06-09 22:30:48,235 [INFO] httpx: HTTP Request: POST https://testnet.binancefuture.com/fapi/v1/leverage?symbol=SUIUSDT&leverage=20&timestamp=1781024448039&recvWindow=5000&signature=abbebba3a6f881799ec92a539978e96b5ead9877f62389d24c8cfb5bfa190dec "HTTP/1.1 200 OK"
+2026-06-09 22:30:48,236 [INFO] bot.main: Set leverage to 20x for SUIUSDT
+2026-06-09 22:30:48,471 [INFO] httpx: HTTP Request: POST https://testnet.binancefuture.com/fapi/v1/marginType?symbol=SUIUSDT&marginType=CROSSED&timestamp=1781024448191&recvWindow=5000&signature=600470cca67c67b311abeda4c9ed6de34a95da13ce16ba8a1d50b406b1351fa4 "HTTP/1.1 400 Bad Request"
+2026-06-09 22:30:48,472 [INFO] bot.main: Set margin type to CROSSED for SUIUSDT
+2026-06-09 22:30:48,838 [INFO] httpx: HTTP Request: GET https://testnet.binancefuture.com/fapi/v2/positionRisk?timestamp=1781024448427&recvWindow=5000&signature=4e6085e5d45a769ed4197ce8cbbc97abca754c018cfc102c58b38ef87dbe0fa8 "HTTP/1.1 200 OK"
+2026-06-09 22:30:48,846 [INFO] bot.main: Synchronized positions: 0 open
+2026-06-09 22:30:48,846 [INFO] bot.manager: Syncing past candle history (Timeframe: 1m) for 10 symbols...
+2026-06-09 22:30:49,076 [INFO] httpx: HTTP Request: GET https://testnet.binancefuture.com/fapi/v1/klines?symbol=BTCUSDT&interval=1m&limit=100 "HTTP/1.1 200 OK"
+2026-06-09 22:30:49,078 [INFO] bot.manager: Pre-loaded 100 candles for BTCUSDT
+2026-06-09 22:30:49,280 [INFO] httpx: HTTP Request: GET https://testnet.binancefuture.com/fapi/v1/klines?symbol=ETHUSDT&interval=1m&limit=100 "HTTP/1.1 200 OK"
+2026-06-09 22:30:49,282 [INFO] bot.manager: Pre-loaded 100 candles for ETHUSDT
+2026-06-09 22:30:49,697 [INFO] httpx: HTTP Request: GET https://testnet.binancefuture.com/fapi/v1/klines?symbol=SOLUSDT&interval=1m&limit=100 "HTTP/1.1 200 OK"
+2026-06-09 22:30:50,336 [INFO] bot.manager: Pre-loaded 100 candles for SOLUSDT
+2026-06-09 22:30:50,773 [INFO] httpx: HTTP Request: GET https://testnet.binancefuture.com/fapi/v1/klines?symbol=ZECUSDT&interval=1m&limit=100 "HTTP/1.1 200 OK"
+2026-06-09 22:30:50,774 [INFO] bot.manager: Pre-loaded 100 candles for ZECUSDT
+2026-06-09 22:30:50,964 [INFO] httpx: HTTP Request: GET https://testnet.binancefuture.com/fapi/v1/klines?symbol=HYPEUSDT&interval=1m&limit=100 "HTTP/1.1 200 OK"
+2026-06-09 22:30:50,965 [INFO] bot.manager: Pre-loaded 100 candles for HYPEUSDT
+2026-06-09 22:30:51,363 [INFO] httpx: HTTP Request: GET https://testnet.binancefuture.com/fapi/v1/klines?symbol=XRPUSDT&interval=1m&limit=100 "HTTP/1.1 200 OK"
+2026-06-09 22:30:51,365 [INFO] bot.manager: Pre-loaded 100 candles for XRPUSDT
+2026-06-09 22:30:51,604 [INFO] httpx: HTTP Request: GET https://testnet.binancefuture.com/fapi/v1/klines?symbol=WLDUSDT&interval=1m&limit=100 "HTTP/1.1 200 OK"
+2026-06-09 22:30:51,605 [INFO] bot.manager: Pre-loaded 100 candles for WLDUSDT
+2026-06-09 22:30:51,961 [INFO] httpx: HTTP Request: GET https://testnet.binancefuture.com/fapi/v1/klines?symbol=DOGEUSDT&interval=1m&limit=100 "HTTP/1.1 200 OK"
+2026-06-09 22:30:51,962 [INFO] bot.manager: Pre-loaded 100 candles for DOGEUSDT
+2026-06-09 22:30:52,343 [INFO] httpx: HTTP Request: GET https://testnet.binancefuture.com/fapi/v1/klines?symbol=BNBUSDT&interval=1m&limit=100 "HTTP/1.1 200 OK"
+2026-06-09 22:30:52,344 [INFO] bot.manager: Pre-loaded 100 candles for BNBUSDT
+2026-06-09 22:30:52,478 [INFO] httpx: HTTP Request: GET https://testnet.binancefuture.com/fapi/v1/klines?symbol=SUIUSDT&interval=1m&limit=100 "HTTP/1.1 200 OK"
+2026-06-09 22:30:52,480 [INFO] bot.manager: Pre-loaded 100 candles for SUIUSDT
+2026-06-09 22:30:52,481 [INFO] bot.manager: Loaded strategy configurations from database
+2026-06-09 22:30:52,630 [INFO] httpx: HTTP Request: POST https://testnet.binancefuture.com/fapi/v1/listenKey?timestamp=1781024452437&recvWindow=5000&signature=cc2844f9d1596e691e7351d63ca59b3babf907f5219e59e1b71b75a0a0c991e9 "HTTP/1.1 200 OK"
+2026-06-09 22:30:52,632 [INFO] bot.main: Created user data listen key
+2026-06-09 22:30:52,632 [INFO] bot.websocket: Subscribing to market streams for 10 symbols
+2026-06-09 22:30:52,632 [INFO] bot.websocket: Subscribing to user data stream
+2026-06-09 22:30:52,632 [INFO] bot.websocket: [market] Connecting to wss://fstream.binancefuture.com/stream?streams=btcusdt@markPrice@1s/btcusdt@klin...
+2026-06-09 22:30:52,666 [INFO] bot.websocket: [user_data] Connecting to wss://fstream.binancefuture.com/ws/UYMMHLjWIOKqaKr8omkWDUmiWrDJsr5oCXM3wj8AlwJ0Y...
+INFO:     Application startup complete.
+ERROR:    [Errno 98] error while attempting to bind on address ('0.0.0.0', 9005): address already in use
+INFO:     Waiting for application shutdown.
+2026-06-09 22:30:52,764 [INFO] bot.main: Stopping WebSocket connections...
+2026-06-09 22:30:52,768 [INFO] bot.websocket: All WebSocket connections stopped
+2026-06-09 22:30:53,109 [INFO] httpx: HTTP Request: DELETE https://testnet.binancefuture.com/fapi/v1/listenKey?timestamp=1781024452723&recvWindow=5000&signature=174e8a4bd6d7b470f4edbcf4826759b3938158185f8ae3eb9e315cc653f3099e "HTTP/1.1 200 OK"
+2026-06-09 22:30:53,110 [INFO] bot.main: Listen key closed
+2026-06-09 22:30:53,111 [INFO] bot.main: Bot components closed successfully
+INFO:     Application shutdown complete.
+INFO:     Started server process [361918]
+INFO:     Waiting for application startup.
+2026-06-09 22:33:56,668 [INFO] bot.main: Initializing DB and loading configurations...
+2026-06-09 22:33:56,671 [INFO] bot.db: Database initialized at /home/gopal/bot/binance/data/bot.db
+2026-06-09 22:33:57,252 [INFO] httpx: HTTP Request: GET https://testnet.binancefuture.com/fapi/v1/time "HTTP/1.1 200 OK"
+2026-06-09 22:33:57,253 [INFO] bot.exchange: Time offset: -110ms
+2026-06-09 22:33:57,472 [INFO] httpx: HTTP Request: GET https://testnet.binancefuture.com/fapi/v1/exchangeInfo "HTTP/1.1 200 OK"
+2026-06-09 22:33:57,661 [INFO] httpx: HTTP Request: POST https://testnet.binancefuture.com/fapi/v1/leverage?symbol=BTCUSDT&leverage=20&timestamp=1781024637384&recvWindow=5000&signature=1393ea66e194f13418a83d1aacb7cfca248bf2c2172bd4a6394513001f3c5ca3 "HTTP/1.1 200 OK"
+2026-06-09 22:33:57,662 [INFO] bot.main: Set leverage to 20x for BTCUSDT
+2026-06-09 22:33:57,811 [INFO] httpx: HTTP Request: POST https://testnet.binancefuture.com/fapi/v1/marginType?symbol=BTCUSDT&marginType=CROSSED&timestamp=1781024637552&recvWindow=5000&signature=32e289ce833b68890e4e6d8122df12d4173ec8bba8d12bad7fb42cfec541ad2e "HTTP/1.1 400 Bad Request"
+2026-06-09 22:33:57,812 [INFO] bot.main: Set margin type to CROSSED for BTCUSDT
+2026-06-09 22:33:57,999 [INFO] httpx: HTTP Request: POST https://testnet.binancefuture.com/fapi/v1/leverage?symbol=ETHUSDT&leverage=20&timestamp=1781024637702&recvWindow=5000&signature=bca7ea5f24a791f62baa8e3774447a3274fa9f9a0a270a576d507110bffd2c2f "HTTP/1.1 200 OK"
+2026-06-09 22:33:58,001 [INFO] bot.main: Set leverage to 20x for ETHUSDT
+INFO:     Started server process [362239]
+INFO:     Waiting for application startup.
+2026-06-09 22:34:59,618 [INFO] bot.main: Initializing DB and loading configurations...
+2026-06-09 22:34:59,620 [INFO] bot.db: Database initialized at /home/gopal/bot/binance/data/bot.db
+2026-06-09 22:35:00,176 [INFO] httpx: HTTP Request: GET https://testnet.binancefuture.com/fapi/v1/time "HTTP/1.1 200 OK"
+2026-06-09 22:35:00,176 [INFO] bot.exchange: Time offset: -108ms
+2026-06-09 22:35:00,333 [INFO] httpx: HTTP Request: GET https://testnet.binancefuture.com/fapi/v1/exchangeInfo "HTTP/1.1 200 OK"
+2026-06-09 22:35:01,034 [INFO] httpx: HTTP Request: POST https://testnet.binancefuture.com/fapi/v1/leverage?symbol=BTCUSDT&leverage=20&timestamp=1781024700511&recvWindow=5000&signature=acf46fb95fb3a8ab37059782958f73b85a5a6074566102a996d5f1b0654c127a "HTTP/1.1 200 OK"
+2026-06-09 22:35:01,035 [INFO] bot.main: Set leverage to 20x for BTCUSDT

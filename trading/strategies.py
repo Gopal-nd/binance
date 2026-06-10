@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from typing import Any
+from config import settings
 from database.db import Database
 from exchange.client import BinanceClient
 from trading.order_manager import OrderManager
@@ -38,16 +39,22 @@ class BaseStrategy:
 
         # Strategy metrics (updated from DB queries)
         self.total_pnl = 0.0
+        self.total_commission = 0.0
         self.win_rate = 0.0
         self.total_trades = 0
+        self.win_count = 0
+        self.loss_count = 0
 
     async def update_performance_metrics(self) -> None:
         """Fetch and update performance statistics from the database."""
         try:
             stats = await self.db.get_strategy_performance(self.name)
             self.total_pnl = stats["total_pnl"]
+            self.total_commission = stats["total_commission"]
             self.win_rate = stats["win_rate"]
             self.total_trades = stats["total_trades"]
+            self.win_count = stats["win_count"]
+            self.loss_count = stats["loss_count"]
         except Exception as e:
             logger.error(f"Failed to update metrics for {self.name}: {e}")
 
@@ -79,8 +86,11 @@ class BaseStrategy:
             "allocation": self.allocation,
             "performance": {
                 "total_pnl": self.total_pnl,
+                "total_commission": self.total_commission,
                 "win_rate": self.win_rate,
                 "total_trades": self.total_trades,
+                "win_count": self.win_count,
+                "loss_count": self.loss_count,
             },
             "indicators": indicator_data,
             "active_positions": active_positions,
@@ -117,7 +127,7 @@ class BaseStrategy:
         strategy_prefix = self.name[:3].lower()
         client_order_id = f"{strategy_prefix}_{int(time.time())}"
 
-        usdt_amount = self.allocation
+        usdt_amount = self.allocation * settings.default_leverage
 
         logger.info(
             f"[{self.display_name}] SIGNAL TRIGGERED: {side} {symbol} "

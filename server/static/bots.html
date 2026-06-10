@@ -37,6 +37,19 @@
             background-color: #0B0E11;
             color: #EAECEF;
         }
+        @keyframes fadeInDown {
+            from {
+                opacity: 0;
+                transform: translateY(-10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        .animate-fade-in-down {
+            animation: fadeInDown 0.3s ease-out forwards;
+        }
     </style>
 </head>
 <body class="font-sans min-h-screen flex flex-col">
@@ -70,6 +83,20 @@
     <!-- ═══ MAIN CONTENT ═══ -->
     <main class="mt-14 p-6 max-w-7xl mx-auto w-full flex-1 flex flex-col gap-6">
         
+        <!-- Kill Switch Banner -->
+        <div id="kill-switch-banner" class="hidden bg-gradient-to-r from-binanceRed/10 to-binanceRed/20 border border-binanceRed/40 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 shadow-[0_4px_20px_rgba(246,70,93,0.15)] backdrop-blur-md animate-fade-in-down">
+            <div class="flex items-center gap-3">
+                <span class="text-xl">🚨</span>
+                <div>
+                    <h4 class="font-bold text-binanceRed text-sm">Emergency Kill Switch Active</h4>
+                    <p class="text-xs text-gray-400 mt-0.5">All automated strategy logic and manual orders are currently blocked.</p>
+                </div>
+            </div>
+            <button onclick="deactivateKillSwitch()" class="px-4 py-2 bg-binanceGreen hover:bg-emerald-600 active:scale-95 text-white text-xs font-semibold rounded-lg shadow-lg shadow-binanceGreen/30 transition-all self-start sm:self-auto">
+                Resume Trading
+            </button>
+        </div>
+
         <!-- Active Asset Selection Row -->
         <div class="flex flex-col md:flex-row items-stretch md:items-center gap-4 bg-bgSecondary border border-borderLight rounded-xl p-4">
             <div class="flex flex-col gap-1.5">
@@ -283,19 +310,6 @@
 
                 <!-- Right Column: Settings & Stats -->
                 <div class="flex flex-col gap-4">
-                    <!-- Active Positions Details Box -->
-                    <div id="details-pos-box" class="bg-bgPrimary/40 border border-borderLight/60 rounded-xl p-5 flex flex-col gap-3">
-                        <div class="flex items-center justify-between border-b border-borderLight/40 pb-2">
-                            <span class="text-xs font-bold uppercase tracking-wider text-gray-400">Active Positions</span>
-                            <span id="details-pos-count" class="px-1.5 py-0.5 text-[9px] font-bold rounded uppercase border bg-gray-500/10 text-gray-400 border-gray-400/20">0</span>
-                        </div>
-                        <div id="details-pos-list" class="flex flex-col gap-4">
-                            <!-- Dynamically populated positions list -->
-                        </div>
-                        <div id="details-pos-empty" class="text-center py-2 text-xs text-gray-400 italic">
-                            No open positions for this strategy.
-                        </div>
-                    </div>
 
                     <!-- Allocation Settings -->
                     <div class="bg-bgPrimary/40 border border-borderLight/60 rounded-xl p-5 flex flex-col gap-3">
@@ -346,9 +360,20 @@
 
         <!-- Strategy Specific Trades Log -->
         <div class="bg-bgSecondary border border-borderLight rounded-xl p-5">
-            <div class="flex items-center justify-between border-b border-borderLight pb-2 mb-4">
-                <h3 class="text-white font-semibold text-base" id="trade-log-title">Automated Trades History</h3>
-                <button class="flex items-center gap-1 text-xs text-gray-400 hover:text-accentGold font-medium bg-transparent border border-borderLight px-2 py-1 rounded" onclick="loadBotTrades()">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between border-b border-borderLight pb-3 mb-4 gap-3">
+                <div class="flex items-center gap-4">
+                    <h3 class="text-white font-semibold text-base" id="trade-log-title">Automated Trades History</h3>
+                    <!-- Active / Old Tabs -->
+                    <div class="flex bg-bgPrimary/80 p-0.5 rounded-lg border border-borderLight/40">
+                        <button id="tab-trades-active" class="px-3 py-1 text-xs font-semibold rounded-md transition-all bg-accentGold text-bgPrimary font-bold" onclick="switchTradesTab('active')">
+                            Active Trades
+                        </button>
+                        <button id="tab-trades-old" class="px-3 py-1 text-xs font-semibold rounded-md transition-all text-gray-400 hover:text-white" onclick="switchTradesTab('old')">
+                            Old Trades
+                        </button>
+                    </div>
+                </div>
+                <button class="flex items-center gap-1 text-xs text-gray-400 hover:text-accentGold font-medium bg-transparent border border-borderLight px-2 py-1 rounded self-end sm:self-auto" onclick="loadBotTrades()">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
                     Refresh Logs
                 </button>
@@ -359,6 +384,7 @@
                     <thead>
                         <tr class="text-gray-400 border-b border-borderLight/40">
                             <th class="py-2.5 font-semibold">Time</th>
+                            <th class="py-2.5 font-semibold">Bot</th>
                             <th class="py-2.5 font-semibold">Symbol</th>
                             <th class="py-2.5 font-semibold">Type</th>
                             <th class="py-2.5 font-semibold">Side</th>
@@ -367,7 +393,8 @@
                             <th class="py-2.5 font-semibold">Exec Price</th>
                             <th class="py-2.5 font-semibold text-accentGold">Stop-Loss</th>
                             <th class="py-2.5 font-semibold text-binanceGreen">Target (TP)</th>
-                            <th class="py-2.5 font-semibold text-right">Realized PnL</th>
+                            <th class="py-2.5 font-semibold text-accentGold">Live Price</th>
+                            <th id="th-pnl-header" class="py-2.5 font-semibold text-right">Realized PnL</th>
                         </tr>
                     </thead>
                     <tbody id="bot-trades-body">
@@ -482,6 +509,7 @@
             await loadConfig();
             await loadBotsData();
             selectStrategy(currentStrategy);
+            await updateRiskStatus();
             initSSE();
         });
 
@@ -496,6 +524,42 @@
                 console.error("Failed to load strategy bots data", error);
             }
         }
+
+        async function updateRiskStatus() {
+            try {
+                const response = await fetch('/api/risk');
+                const data = await response.json();
+                const banner = document.getElementById('kill-switch-banner');
+                if (banner) {
+                    if (data.kill_switch_active) {
+                        banner.classList.remove('hidden');
+                    } else {
+                        banner.classList.add('hidden');
+                    }
+                }
+            } catch (error) {
+                console.error('Failed to update risk status:', error);
+            }
+        }
+
+        async function deactivateKillSwitch() {
+            try {
+                showToast('Deactivating Kill Switch...', 'info');
+                const response = await fetch('/api/kill-switch/deactivate', { method: 'POST' });
+                const result = await response.json();
+                if (!response.ok) {
+                    showToast(result.detail || 'Failed to deactivate kill switch', 'error');
+                } else {
+                    showToast('Kill Switch Deactivated. Trading resumed.', 'success');
+                    await updateRiskStatus();
+                }
+            } catch (error) {
+                showToast('Error deactivating kill switch', 'error');
+                console.error(error);
+            }
+        }
+
+        window.deactivateKillSwitch = deactivateKillSwitch;
 
         // Active asset dropdown change handler
         function onAssetSelectorChange(val) {
@@ -577,13 +641,10 @@
                 document.getElementById('stat-trades').innerText = bot.performance.total_trades;
                 document.getElementById('stat-wins').innerText = `${bot.performance.win_count || 0}W`;
                 document.getElementById('stat-losses').innerText = `${bot.performance.loss_count || 0}L`;
-                document.getElementById('stat-fees').innerText = '--'; // Calculated in trades detail
+                document.getElementById('stat-fees').innerText = formatCurrency(bot.performance.total_commission || 0.0);
 
                 // Update Allocation Input Field
                 document.getElementById('strat-allocation-input').value = bot.allocation;
-
-                // Update active position display
-                updateActivePositionDisplay(bot);
             }
 
             // Update Strategy Explanation Texts
@@ -604,8 +665,8 @@
 
             updateMinEntryDisplay();
 
-            // Fetch filtered trades history
-            document.getElementById('trade-log-title').innerText = `${bot ? bot.display_name : ''} Trade Logs (${currentAsset})`;
+            // Fetch filtered trades history (always showing all trades at bottom)
+            document.getElementById('trade-log-title').innerText = `All Strategy Trade Logs (${currentAsset})`;
             loadBotTrades();
         }
 
@@ -637,40 +698,11 @@
                     winEl.innerText = `${bot.performance.win_rate.toFixed(2)}%`;
                 }
 
-                // Update active positions list on the card
+                // Update active positions list on the card (disabled per user request)
                 const cardPosList = document.getElementById(`card-pos-list-${bot.name}`);
                 if (cardPosList) {
-                    const positions = bot.active_positions || [];
-                    const openPositions = positions.filter(p => p.isOpen);
-                    
-                    if (openPositions.length > 0) {
-                        cardPosList.classList.remove('hidden');
-                        cardPosList.innerHTML = '';
-                        
-                        openPositions.forEach(pos => {
-                            const sideColor = pos.side === 'LONG' ? 'text-binanceGreen' : 'text-binanceRed';
-                            const row = document.createElement('div');
-                            row.className = 'flex flex-col border-b border-borderLight/20 pb-1.5 last:border-0 last:pb-0';
-                            row.innerHTML = `
-                                <div class="flex justify-between items-center text-gray-400 mb-0.5">
-                                    <span>Active Position:</span>
-                                    <span class="font-bold text-white"><span class="${sideColor}">${pos.side}</span> ${pos.quantity} ${pos.symbol.replace('USDT', '')}</span>
-                                </div>
-                                <div class="flex justify-between text-[10px] text-gray-500">
-                                    <span>SL / TP:</span>
-                                    <span>
-                                        <span class="text-accentGold font-mono font-bold">${pos.stopLoss > 0 ? formatCurrency(pos.stopLoss) : '--'}</span>
-                                        <span class="text-gray-500">/</span>
-                                        <span class="text-binanceGreen font-mono font-bold">${pos.takeProfit > 0 ? formatCurrency(pos.takeProfit) : '--'}</span>
-                                    </span>
-                                </div>
-                            `;
-                            cardPosList.appendChild(row);
-                        });
-                    } else {
-                        cardPosList.classList.add('hidden');
-                        cardPosList.innerHTML = '';
-                    }
+                    cardPosList.classList.add('hidden');
+                    cardPosList.innerHTML = '';
                 }
 
                 // Update live indicator displays
@@ -678,63 +710,16 @@
             });
         }
 
-        // Update active position display details in details box
-        function updateActivePositionDisplay(bot) {
-            const listDiv = document.getElementById('details-pos-list');
-            const emptyDiv = document.getElementById('details-pos-empty');
-            const countBadge = document.getElementById('details-pos-count');
-            
-            const positions = bot ? (bot.active_positions || []) : [];
-            const openPositions = positions.filter(p => p.isOpen);
-            
-            countBadge.innerText = openPositions.length;
-            
-            if (openPositions.length === 0) {
-                listDiv.innerHTML = '';
-                emptyDiv.classList.remove('hidden');
-                return;
+        // Helper to check if a symbol has an open position across all bots
+        function getOpenPositionForSymbol(symbol) {
+            for (const bot of botsState) {
+                const positions = bot.active_positions || [];
+                const openPos = positions.find(p => p.isOpen && p.symbol === symbol);
+                if (openPos) {
+                    return openPos;
+                }
             }
-            
-            emptyDiv.classList.add('hidden');
-            listDiv.innerHTML = '';
-            
-            openPositions.forEach(pos => {
-                const sideColor = pos.side === 'LONG' ? 'text-binanceGreen' : 'text-binanceRed';
-                const pnlVal = parseFloat(pos.unrealizedPnl);
-                const pnlColor = pnlVal >= 0 ? 'text-binanceGreen' : 'text-binanceRed';
-                
-                const posItem = document.createElement('div');
-                posItem.className = 'flex flex-col gap-2 text-xs border-b border-borderLight/30 pb-3 last:border-0 last:pb-0';
-                posItem.innerHTML = `
-                    <div class="flex justify-between items-center mb-1">
-                        <span class="text-gray-400 font-semibold">Asset & Size:</span>
-                        <span class="font-bold text-white"><span class="${sideColor}">${pos.side}</span> ${pos.quantity} ${pos.symbol}</span>
-                    </div>
-                    <div class="flex justify-between font-mono">
-                        <span class="text-gray-400">Entry Price:</span>
-                        <span class="text-white">${formatCurrency(pos.entryPrice)}</span>
-                    </div>
-                    <div class="flex justify-between font-mono">
-                        <span class="text-gray-400">Mark Price:</span>
-                        <span class="text-white">${formatCurrency(pos.markPrice)}</span>
-                    </div>
-                    <div class="flex justify-between font-mono">
-                        <span class="text-gray-400">Unrealized PnL:</span>
-                        <span class="${pnlColor} font-bold">${pnlVal >= 0 ? '+' : ''}${formatCurrency(pnlVal)} (${pos.pnlPercent >= 0 ? '+' : ''}${pos.pnlPercent}%)</span>
-                    </div>
-                    <div class="border-t border-borderLight/40 pt-2 flex flex-col gap-1.5">
-                        <div class="flex justify-between font-mono">
-                            <span class="text-gray-400">Stop-Loss (SL):</span>
-                            <span class="text-accentGold font-bold">${pos.stopLoss > 0 ? formatCurrency(pos.stopLoss) : '--'}</span>
-                        </div>
-                        <div class="flex justify-between font-mono">
-                            <span class="text-gray-400">Target (TP):</span>
-                            <span class="text-binanceGreen font-bold">${pos.takeProfit > 0 ? formatCurrency(pos.takeProfit) : '--'}</span>
-                        </div>
-                    </div>
-                `;
-                listDiv.appendChild(posItem);
-            });
+            return null;
         }
 
         // Live indicator label calculations
@@ -808,76 +793,181 @@
             }
         }
 
+        let loadedTrades = [];
+        let currentTradesTab = 'active';
+
+        function switchTradesTab(tab) {
+            currentTradesTab = tab;
+            
+            const activeBtn = document.getElementById('tab-trades-active');
+            const oldBtn = document.getElementById('tab-trades-old');
+            
+            if (tab === 'active') {
+                activeBtn.className = "px-3 py-1 text-xs font-semibold rounded-md transition-all bg-accentGold text-bgPrimary font-bold shadow-sm";
+                oldBtn.className = "px-3 py-1 text-xs font-semibold rounded-md transition-all text-gray-400 hover:text-white";
+            } else {
+                activeBtn.className = "px-3 py-1 text-xs font-semibold rounded-md transition-all text-gray-400 hover:text-white";
+                oldBtn.className = "px-3 py-1 text-xs font-semibold rounded-md transition-all bg-accentGold text-bgPrimary font-bold shadow-sm";
+            }
+            
+            renderTradesTable();
+        }
+
         // Load filtered bot trades
         async function loadBotTrades() {
-            const tbody = document.getElementById('bot-trades-body');
             try {
-                const response = await fetch(`/api/bots/${currentStrategy}/trades?symbol=${currentAsset}`);
+                const response = await fetch(`/api/bots/ALL/trades?symbol=${currentAsset}`);
                 const data = await response.json();
-                const trades = data.trades || [];
-
-                if (trades.length === 0) {
-                    tbody.innerHTML = `
-                        <tr class="empty-row text-center text-gray-500 italic">
-                            <td colspan="10" class="py-8">No automated trades registered for this bot on ${currentAsset} yet.</td>
-                        </tr>
-                    `;
-                    document.getElementById('stat-fees').innerText = '$0.00';
-                    return;
-                }
-
-                tbody.innerHTML = '';
-                let totalFees = 0.0;
-                trades.forEach(trade => {
-                    const row = document.createElement('tr');
-                    const pnl = parseFloat(trade.realized_pnl || 0);
-                    const isExit = pnl !== 0;  // Exit orders have realized PnL
-                    const isWin = pnl > 0;
-                    const isLoss = pnl < 0;
-
-                    // Row styling: exits are highlighted (green/red tint), entries are greyed
-                    let rowClass = 'border-b border-borderLight/30 transition-colors ';
-                    if (isExit && isWin) {
-                        rowClass += 'bg-binanceGreen/5 hover:bg-binanceGreen/10';
-                    } else if (isExit && isLoss) {
-                        rowClass += 'bg-binanceRed/5 hover:bg-binanceRed/10';
-                    } else {
-                        rowClass += 'opacity-50 hover:opacity-75 hover:bg-bgTertiary/20'; // Entry orders greyed
-                    }
-                    row.className = rowClass;
-
-                    const timestamp = new Date(trade.timestamp).toLocaleString('en-US', { 
-                        month: 'short', day: 'numeric', 
-                        hour: '2-digit', minute: '2-digit' 
-                    });
-                    const pnlClass = isWin ? 'text-binanceGreen font-bold' : (isLoss ? 'text-binanceRed font-bold' : 'text-gray-500');
-                    const pnlText = isExit ? (pnl >= 0 ? '+' : '') + formatCurrency(pnl) : '--';
-                    
-                    const tradeBadge = isExit 
-                        ? `<span class="px-1.5 py-0.5 text-[9px] font-bold rounded ${isWin ? 'bg-binanceGreen/20 text-binanceGreen' : 'bg-binanceRed/20 text-binanceRed'} uppercase">${isWin ? 'WIN' : 'LOSS'}</span>`
-                        : `<span class="px-1.5 py-0.5 text-[9px] font-bold rounded bg-blue-500/20 text-blue-400 uppercase">ENTRY</span>`;
-                    
-                    totalFees += parseFloat(trade.commission || 0);
-
-                    row.innerHTML = `
-                        <td class="py-2 font-mono text-xs text-gray-400">${timestamp}</td>
-                        <td class="py-2 font-bold">${trade.symbol}</td>
-                        <td class="py-2">${tradeBadge}</td>
-                        <td class="py-2"><span class="${trade.side === 'BUY' ? 'text-binanceGreen' : 'text-binanceRed'} font-semibold">${trade.side}</span></td>
-                        <td class="py-2">${trade.order_type}</td>
-                        <td class="py-2 font-mono">${trade.quantity}</td>
-                        <td class="py-2 font-mono">${formatCurrency(trade.price)}</td>
-                        <td class="py-2 font-mono text-accentGold">${trade.stop_loss > 0 ? formatCurrency(trade.stop_loss) : '--'}</td>
-                        <td class="py-2 font-mono text-binanceGreen">${trade.take_profit > 0 ? formatCurrency(trade.take_profit) : '--'}</td>
-                        <td class="py-2 text-right font-mono ${pnlClass}">${pnlText}</td>
-                    `;
-                    tbody.appendChild(row);
-                });
-
-                document.getElementById('stat-fees').innerText = formatCurrency(totalFees);
+                loadedTrades = data.trades || [];
+                renderTradesTable();
             } catch (error) {
                 console.error("Failed to load bot trades list", error);
             }
+        }
+
+        function renderTradesTable() {
+            const tbody = document.getElementById('bot-trades-body');
+            tbody.innerHTML = '';
+            
+            // Dynamically set PnL column header
+            const pnlHeader = document.getElementById('th-pnl-header');
+            if (pnlHeader) {
+                pnlHeader.innerText = currentTradesTab === 'active' ? 'Unrealized PnL' : 'Realized PnL';
+            }
+
+            // Gather all open positions from botsState to represent Active Trades
+            const activePositions = [];
+            botsState.forEach(bot => {
+                const positions = bot.active_positions || [];
+                positions.forEach(pos => {
+                    if (pos.isOpen) {
+                        // Find the corresponding entry trade from DB to get the timestamp
+                        const entryTrade = loadedTrades.find(t => t.symbol === pos.symbol && t.strategy === bot.name && parseFloat(t.realized_pnl || 0) === 0);
+                        
+                        activePositions.push({
+                            timestamp: entryTrade ? entryTrade.timestamp : null,
+                            strategy: bot.name,
+                            symbol: pos.symbol,
+                            side: pos.side === 'LONG' ? 'BUY' : 'SELL',
+                            order_type: entryTrade ? entryTrade.order_type : 'MARKET',
+                            quantity: pos.quantity,
+                            price: pos.entryPrice,
+                            stop_loss: pos.stopLoss,
+                            take_profit: pos.takeProfit,
+                            unrealized_pnl: pos.unrealizedPnl,
+                            pnl_percent: pos.pnlPercent,
+                            isPosition: true
+                        });
+                    }
+                });
+            });
+
+            // Filter trades based on whether they are open or closed
+            let displayTrades = [];
+            if (currentTradesTab === 'active') {
+                displayTrades = activePositions;
+            } else {
+                displayTrades = loadedTrades.filter(trade => {
+                    const openPos = getOpenPositionForSymbol(trade.symbol);
+                    const isTradeActive = openPos !== null && openPos.strategy === trade.strategy && parseFloat(trade.realized_pnl || 0) === 0;
+                    return !isTradeActive;
+                });
+            }
+
+            // Filter by selected asset if not ALL
+            if (currentAsset !== 'ALL') {
+                displayTrades = displayTrades.filter(t => t.symbol === currentAsset);
+            }
+
+            if (displayTrades.length === 0) {
+                tbody.innerHTML = `
+                    <tr class="empty-row text-center text-gray-500 italic">
+                        <td colspan="12" class="py-8">No ${currentTradesTab} trades registered on ${currentAsset} yet.</td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = '';
+            let totalFees = 0.0;
+            displayTrades.forEach(trade => {
+                const row = document.createElement('tr');
+                const pnlVal = parseFloat(trade.unrealized_pnl !== undefined ? trade.unrealized_pnl : (trade.realized_pnl || 0));
+                const isExit = trade.isPosition ? false : (pnlVal !== 0);
+                const isWin = trade.isPosition ? (pnlVal > 0) : (pnlVal > 0 && isExit);
+                const isLoss = trade.isPosition ? (pnlVal < 0) : (pnlVal < 0 && isExit);
+
+                // Row styling
+                let rowClass = 'border-b border-borderLight/30 transition-colors ';
+                if (trade.isPosition) {
+                    rowClass += 'bg-bgSecondary/20 hover:bg-bgTertiary/30';
+                } else if (isExit && isWin) {
+                    rowClass += 'bg-binanceGreen/5 hover:bg-binanceGreen/10';
+                } else if (isExit && isLoss) {
+                    rowClass += 'bg-binanceRed/5 hover:bg-binanceRed/10';
+                } else {
+                    rowClass += 'opacity-50 hover:opacity-75 hover:bg-bgTertiary/20'; // Entry orders greyed
+                }
+                row.className = rowClass;
+
+                const timestamp = trade.timestamp 
+                    ? new Date(trade.timestamp).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+                    : 'LIVE';
+                
+                let tradeBadge = '';
+                if (trade.isPosition) {
+                    tradeBadge = `<span class="px-1.5 py-0.5 text-[9px] font-bold rounded bg-accentGoldDim text-accentGold border border-accentGold/20 uppercase font-mono">ACTIVE</span>`;
+                } else if (isExit) {
+                    tradeBadge = `<span class="px-1.5 py-0.5 text-[9px] font-bold rounded ${isWin ? 'bg-binanceGreen/20 text-binanceGreen' : 'bg-binanceRed/20 text-binanceRed'} uppercase">${isWin ? 'WIN' : 'LOSS'}</span>`;
+                } else {
+                    tradeBadge = `<span class="px-1.5 py-0.5 text-[9px] font-bold rounded bg-blue-500/20 text-blue-400 uppercase">ENTRY</span>`;
+                }
+                
+                if (trade.commission) {
+                    totalFees += parseFloat(trade.commission || 0);
+                }
+
+                // Strategy display names
+                const strategyNames = {
+                    'EMA_RSI_TREND': 'EMA + RSI',
+                    'BB_RSI_REVERSION': 'Bollinger',
+                    'SUPERTREND_MACD': 'Supertrend',
+                    'manual': 'Manual'
+                };
+                const botName = strategyNames[trade.strategy] || trade.strategy || 'Unknown';
+
+                const isPositionOpen = trade.isPosition || (getOpenPositionForSymbol(trade.symbol) !== null);
+                const livePriceText = isPositionOpen && livePrices[trade.symbol] ? formatCurrency(livePrices[trade.symbol]) : '--';
+
+                let pnlClass = 'text-gray-500';
+                let pnlText = '--';
+                let pnlAttrs = '';
+                
+                if (trade.isPosition) {
+                    pnlClass = pnlVal >= 0 ? 'text-binanceGreen font-bold' : 'text-binanceRed font-bold';
+                    pnlText = (pnlVal >= 0 ? '+' : '') + formatCurrency(pnlVal) + ` (${pnlVal >= 0 ? '+' : ''}${trade.pnl_percent || '0.00'}%)`;
+                    pnlAttrs = `data-live-pnl-symbol="${trade.symbol}" data-live-pnl-strategy="${trade.strategy}"`;
+                } else if (isExit) {
+                    pnlClass = isWin ? 'text-binanceGreen font-bold' : (isLoss ? 'text-binanceRed font-bold' : 'text-gray-500');
+                    pnlText = (pnlVal >= 0 ? '+' : '') + formatCurrency(pnlVal);
+                }
+
+                row.innerHTML = `
+                    <td class="py-2 font-mono text-xs text-gray-400">${timestamp}</td>
+                    <td class="py-2 font-semibold text-xs text-gray-300">${botName}</td>
+                    <td class="py-2 font-bold">${trade.symbol}</td>
+                    <td class="py-2">${tradeBadge}</td>
+                    <td class="py-2"><span class="${trade.side === 'BUY' ? 'text-binanceGreen' : 'text-binanceRed'} font-semibold">${trade.side}</span></td>
+                    <td class="py-2">${trade.order_type}</td>
+                    <td class="py-2 font-mono">${trade.quantity}</td>
+                    <td class="py-2 font-mono">${formatCurrency(trade.price)}</td>
+                    <td class="py-2 font-mono text-accentGold">${trade.stop_loss > 0 ? formatCurrency(trade.stop_loss) : '--'}</td>
+                    <td class="py-2 font-mono text-binanceGreen">${trade.take_profit > 0 ? formatCurrency(trade.take_profit) : '--'}</td>
+                    <td class="py-2 font-mono text-accentGold" data-live-price-symbol="${trade.symbol}">${livePriceText}</td>
+                    <td class="py-2 text-right font-mono ${pnlClass}" ${pnlAttrs}>${pnlText}</td>
+                `;
+                tbody.appendChild(row);
+            });
         }
 
         // --- Realtime Hub (SSE) ---
@@ -904,36 +994,58 @@
                         updateMinEntryDisplay();
                     }
                     
-                    // Real-time PnL/Mark Price updates for active positions
-                    const currentBot = botsState.find(b => b.name === currentStrategy);
-                    if (currentBot && currentBot.active_positions) {
-                        let updated = false;
-                        currentBot.active_positions.forEach(pos => {
-                            if (pos.isOpen && pos.symbol === data.symbol) {
-                                pos.markPrice = parseFloat(data.price);
-                                
-                                const qty = parseFloat(pos.quantity);
-                                const entry = parseFloat(pos.entryPrice);
-                                const mark = parseFloat(data.price);
-                                const lev = parseFloat(pos.leverage) || 20;
-                                let pnl = 0.0;
-                                if (pos.side === 'LONG') {
-                                    pnl = (mark - entry) * qty;
-                                } else {
-                                    pnl = (entry - mark) * qty;
-                                }
-                                pos.unrealizedPnl = pnl;
-                                
-                                // ROE % = (unrealized PnL / margin used) * 100
-                                // margin = notional / leverage = (entry * qty) / leverage
-                                const margin = (entry * qty) / lev;
-                                pos.pnlPercent = margin > 0 ? ((pnl / margin) * 100).toFixed(2) : '0.00';
-                                updated = true;
+                    // Update any live price cells in the trades table
+                    const cells = document.querySelectorAll(`[data-live-price-symbol="${data.symbol}"]`);
+                    cells.forEach(cell => {
+                        cell.innerText = formatCurrency(data.price);
+                    });
+                    
+                    // Update PnL in active trades table in real-time
+                    const pnlCells = document.querySelectorAll(`[data-live-pnl-symbol="${data.symbol}"]`);
+                    pnlCells.forEach(cell => {
+                        const strat = cell.getAttribute('data-live-pnl-strategy');
+                        const bot = botsState.find(b => b.name === strat);
+                        if (bot && bot.active_positions) {
+                            const pos = bot.active_positions.find(p => p.isOpen && p.symbol === data.symbol);
+                            if (pos) {
+                                const pnlVal = parseFloat(pos.unrealizedPnl || 0);
+                                const pnlColor = pnlVal >= 0 ? 'text-binanceGreen' : 'text-binanceRed';
+                                const pnlSign = pnlVal >= 0 ? '+' : '';
+                                cell.className = `py-2 text-right font-mono ${pnlColor} font-bold`;
+                                cell.innerText = `${pnlSign}${formatCurrency(pnlVal)} (${pnlSign}${pos.pnlPercent || '0.00'}%)`;
                             }
-                        });
-                        if (updated) {
-                            updateActivePositionDisplay(currentBot);
                         }
+                    });
+                    
+                    // Real-time PnL/Mark Price updates for active positions
+                    let anyUpdated = false;
+                    botsState.forEach(bot => {
+                        if (bot.active_positions) {
+                            bot.active_positions.forEach(pos => {
+                                if (pos.isOpen && pos.symbol === data.symbol) {
+                                    pos.markPrice = parseFloat(data.price);
+                                    
+                                    const qty = parseFloat(pos.quantity);
+                                    const entry = parseFloat(pos.entryPrice);
+                                    const mark = parseFloat(data.price);
+                                    const lev = parseFloat(pos.leverage) || 20;
+                                    let pnl = 0.0;
+                                    if (pos.side === 'LONG') {
+                                        pnl = (mark - entry) * qty;
+                                    } else {
+                                        pnl = (entry - mark) * qty;
+                                    }
+                                    pos.unrealizedPnl = pnl;
+                                    
+                                    const margin = (entry * qty) / lev;
+                                    pos.pnlPercent = margin > 0 ? ((pnl / margin) * 100).toFixed(2) : '0.00';
+                                    anyUpdated = true;
+                                }
+                            });
+                        }
+                    });
+                    if (anyUpdated) {
+                        updateUIState();
                     }
                     break;
 
@@ -974,24 +1086,37 @@
                         document.getElementById('stat-trades').innerText = perf.total_trades;
                         document.getElementById('stat-wins').innerText = `${perf.win_count || 0}W`;
                         document.getElementById('stat-losses').innerText = `${perf.loss_count || 0}L`;
-                        updateActivePositionDisplay(activeBot);
+                        document.getElementById('stat-fees').innerText = formatCurrency(perf.total_commission || 0.0);
                     }
                     break;
                     
                 case 'order_update':
                     // Refresh trades logs and stats on new order execution
                     showToast(`Alert: Trade updated for ${data.symbol}`, 'info');
-                    loadBotsData().then(() => selectStrategy(currentStrategy));
+                    loadBotsData().then(() => {
+                        loadBotTrades();
+                        selectStrategy(currentStrategy);
+                    });
                     break;
 
                 case 'positions_update':
                     // Refresh bots data to pick up new positions or closed positions
                     loadBotsData().then(() => {
-                        const activeBot = botsState.find(b => b.name === currentStrategy);
-                        if (activeBot) {
-                            updateActivePositionDisplay(activeBot);
-                        }
+                        loadBotTrades();
                     });
+                    break;
+
+                case 'kill_switch':
+                    showToast('EMERGENCY KILL SWITCH EXECUTED!', 'error');
+                    loadBotsData().then(() => {
+                        loadBotTrades();
+                    });
+                    updateRiskStatus();
+                    break;
+
+                case 'kill_switch_deactivated':
+                    showToast('Kill Switch Deactivated. Trading resumed.', 'success');
+                    updateRiskStatus();
                     break;
             }
         }

@@ -118,15 +118,65 @@ class OrderManager:
         new_client_order_id: str | None = None,
     ) -> dict[str, Any]:
         """Internal: open a position with risk checks."""
+        # Fetch current price for quantity/risk/SL/TP calculations
+        ticker = await self.client.get_ticker_price(symbol)
+        entry_price = float(ticker["price"])
+
         # Calculate quantity if USDT amount provided
         if quantity is None:
             if usdt_amount is None:
                 raise ValueError("Must provide either usdt_amount or quantity")
-            quantity = await self.calculate_quantity(symbol, usdt_amount)
+            quantity = usdt_amount / entry_price
+            precision = self.client.get_quantity_precision(symbol)
+            quantity = round(quantity, precision)
         else:
             # Calculate usdt_amount from quantity for risk checks
-            ticker = await self.client.get_ticker_price(symbol)
-            usdt_amount = quantity * float(ticker["price"])
+            usdt_amount = quantity * entry_price
+
+        # Convert relative SL/TP to absolute trigger prices if needed
+        def convert_sl_tp(val: float, is_sl: bool) -> float:
+            if not val or val <= 0:
+                return 0.0
+            
+            # Check if it satisfies the direction, is within the 50% absolute price band,
+            # and is at least 20% of the entry price (otherwise treat as relative offset)
+            is_absolute = False
+            if (entry_price * 0.5 <= val <= entry_price * 1.5) and (val >= entry_price * 0.2):
+                if side == "BUY":
+                    if is_sl and val < entry_price:
+                        is_absolute = True
+                    elif not is_sl and val > entry_price:
+                        is_absolute = True
+                else:  # SELL
+                    if is_sl and val > entry_price:
+                        is_absolute = True
+                    elif not is_sl and val < entry_price:
+                        is_absolute = True
+
+            if is_absolute:
+                return val
+
+            # Otherwise, treat it as a direct relative dollar (USDT) price offset
+            if side == "BUY":
+                if is_sl:
+                    return max(0.0001, entry_price - val)
+                else:
+                    return max(0.0001, entry_price + val)
+            else:  # SELL
+                if is_sl:
+                    return max(0.0001, entry_price + val)
+                else:
+                    return max(0.0001, entry_price - val)
+
+        if stop_loss:
+            stop_loss = convert_sl_tp(stop_loss, is_sl=True)
+            price_precision = self.client.get_price_precision(symbol)
+            stop_loss = round(stop_loss, price_precision)
+
+        if take_profit:
+            take_profit = convert_sl_tp(take_profit, is_sl=False)
+            price_precision = self.client.get_price_precision(symbol)
+            take_profit = round(take_profit, price_precision)
 
         # Risk checks
         balance = await self.get_available_balance()
@@ -165,11 +215,16 @@ class OrderManager:
                     side=sl_side,
                     order_type="STOP_MARKET",
                     stop_price=stop_loss,
-                    close_position=True,
+                    quantity=quantity,
+                    reduce_only=True,
                 )
                 logger.info(f"✅ Stop-loss placed at {stop_loss} for {symbol}: {sl_result}")
             except Exception as e:
-                logger.error(f"❌ CRITICAL: Failed to place stop-loss at {stop_loss} for {symbol}: {e}")
+                err_msg = str(e)
+                if "-4509" in err_msg or "GTE" in err_msg or "position" in err_msg.lower():
+                    logger.info(f"Stop-loss placement skipped for {symbol} because position is already closed: {e}")
+                else:
+                    logger.error(f"❌ CRITICAL: Failed to place stop-loss at {stop_loss} for {symbol}: {e}")
 
         # Place take-profit if provided
         if take_profit:
@@ -180,11 +235,16 @@ class OrderManager:
                     side=tp_side,
                     order_type="TAKE_PROFIT_MARKET",
                     stop_price=take_profit,
-                    close_position=True,
+                    quantity=quantity,
+                    reduce_only=True,
                 )
                 logger.info(f"✅ Take-profit placed at {take_profit} for {symbol}: {tp_result}")
             except Exception as e:
-                logger.error(f"❌ CRITICAL: Failed to place take-profit at {take_profit} for {symbol}: {e}")
+                err_msg = str(e)
+                if "-4509" in err_msg or "GTE" in err_msg or "position" in err_msg.lower():
+                    logger.info(f"Take-profit placement skipped for {symbol} because position is already closed: {e}")
+                else:
+                    logger.error(f"❌ CRITICAL: Failed to place take-profit at {take_profit} for {symbol}: {e}")
 
         # Update position tracker fields if the position object already exists
         pos = self.positions.get_position(symbol)
@@ -202,6 +262,12 @@ class OrderManager:
         if not pos or not pos.is_open:
             return {"error": True, "msg": f"No open position for {symbol}"}
 
+        # Clear pending/active SL/TP tracking immediately to prevent duplicate triggers
+        self.positions._pending_sl_tp.pop(symbol, None)
+        pos.strategy = "manual"
+        pos.stop_loss = 0.0
+        pos.take_profit = 0.0
+
         # To close: opposite side, same quantity, reduce-only
         side = "SELL" if pos.side == "LONG" else "BUY"
         result = await self.client.place_order(
@@ -212,6 +278,14 @@ class OrderManager:
             reduce_only=True,
         )
         logger.info(f"Position closed for {symbol}: {result}")
+
+        # Cancel all open standard and algo orders for this symbol immediately
+        try:
+            await self.client.cancel_all_orders(symbol)
+            logger.info(f"Cancelled all open orders for {symbol} after close_position.")
+        except Exception as e:
+            logger.warning(f"Failed to cancel open orders for {symbol} after close_position: {e}")
+
         return result
 
     async def close_all_positions(self) -> list[dict]:

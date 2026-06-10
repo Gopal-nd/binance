@@ -158,6 +158,8 @@ class WebSocketManager:
             event_type = data.get("e", "")
             if event_type == "ORDER_TRADE_UPDATE":
                 await self._emit("ORDER_TRADE_UPDATE", data)
+            elif event_type == "ALGO_UPDATE":
+                await self._emit("ALGO_UPDATE", data)
             elif event_type == "ACCOUNT_UPDATE":
                 await self._emit("ACCOUNT_UPDATE", data)
             elif event_type == "listenKeyExpired":

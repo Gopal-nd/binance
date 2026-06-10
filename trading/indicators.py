@@ -168,6 +168,11 @@ def supertrend(
     st = [0.0] * n
     direction = [1] * n
 
+    # Initialize first valid values at period-1
+    final_ub[period - 1] = basic_ub[period - 1]
+    final_lb[period - 1] = basic_lb[period - 1]
+    st[period - 1] = basic_ub[period - 1]
+
     for i in range(period, n):
         # Final Upper Band
         if basic_ub[i] < final_ub[i - 1] or closes[i - 1] > final_ub[i - 1]:
