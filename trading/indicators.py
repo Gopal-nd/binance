@@ -142,10 +142,10 @@ def supertrend(
     # Calculate True Range (TR)
     tr = [0.0] * n
     for i in range(1, n):
-        h = highs[i]
-        l = lows[i]
+        high_val = highs[i]
+        low_val = lows[i]
         pc = closes[i - 1]
-        tr[i] = max(h - l, abs(h - pc), abs(l - pc))
+        tr[i] = max(high_val - low_val, abs(high_val - pc), abs(low_val - pc))
     tr[0] = highs[0] - lows[0]
 
     # Calculate ATR (Wilder's average)

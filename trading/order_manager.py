@@ -178,6 +178,17 @@ class OrderManager:
             price_precision = self.client.get_price_precision(symbol)
             take_profit = round(take_profit, price_precision)
 
+        # Enforce 1:2 risk-to-reward ratio if stop-loss is set
+        if stop_loss:
+            sl_dist = abs(entry_price - stop_loss)
+            if side == "BUY":
+                take_profit = entry_price + (2.0 * sl_dist)
+            else:
+                take_profit = entry_price - (2.0 * sl_dist)
+            price_precision = self.client.get_price_precision(symbol)
+            take_profit = round(take_profit, price_precision)
+            logger.info(f"Enforced 1:2 Risk to Reward: SL={stop_loss}, adjusted TP={take_profit} (SL distance={sl_dist})")
+
         # Risk checks
         balance = await self.get_available_balance()
         allowed, reason = self.risk.check_order(
@@ -215,8 +226,7 @@ class OrderManager:
                     side=sl_side,
                     order_type="STOP_MARKET",
                     stop_price=stop_loss,
-                    quantity=quantity,
-                    reduce_only=True,
+                    close_position=True,
                 )
                 logger.info(f"✅ Stop-loss placed at {stop_loss} for {symbol}: {sl_result}")
             except Exception as e:
@@ -235,8 +245,7 @@ class OrderManager:
                     side=tp_side,
                     order_type="TAKE_PROFIT_MARKET",
                     stop_price=take_profit,
-                    quantity=quantity,
-                    reduce_only=True,
+                    close_position=True,
                 )
                 logger.info(f"✅ Take-profit placed at {take_profit} for {symbol}: {tp_result}")
             except Exception as e:
@@ -264,9 +273,7 @@ class OrderManager:
 
         # Clear pending/active SL/TP tracking immediately to prevent duplicate triggers
         self.positions._pending_sl_tp.pop(symbol, None)
-        pos.strategy = "manual"
-        pos.stop_loss = 0.0
-        pos.take_profit = 0.0
+        pos.exit_in_progress = True
 
         # To close: opposite side, same quantity, reduce-only
         side = "SELL" if pos.side == "LONG" else "BUY"

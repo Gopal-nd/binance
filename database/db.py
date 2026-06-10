@@ -7,8 +7,6 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any
 
 import aiosqlite
 
@@ -82,6 +80,17 @@ class Database:
                 allocation REAL DEFAULT 10.0,
                 enabled INTEGER DEFAULT 0
             );
+
+            CREATE TABLE IF NOT EXISTS pnl_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp TEXT NOT NULL,
+                realized_pnl REAL NOT NULL,
+                unrealized_pnl REAL NOT NULL,
+                total_pnl REAL NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_pnl_history_timestamp ON pnl_history(timestamp);
+            CREATE INDEX IF NOT EXISTS idx_trades_strategy ON trades(strategy);
         """)
         await self._db.commit()
 
@@ -228,6 +237,124 @@ class Database:
         rows = await cursor.fetchall()
         return [dict(row) for row in rows]
 
+    async def get_paginated_trades(
+        self,
+        strategy: str | None = None,
+        symbol: str | None = None,
+        page: int = 1,
+        limit: int = 50
+    ) -> tuple[list[dict], int]:
+        """Get paginated trades filtered by strategy and/or symbol."""
+        if not self._db:
+            return [], 0
+            
+        offset = (page - 1) * limit
+        
+        # Build query dynamically based on filters
+        conditions = []
+        params = []
+        
+        if strategy and strategy.upper() != "ALL":
+            conditions.append("strategy = ?")
+            params.append(strategy)
+            
+        if symbol and symbol.upper() != "ALL":
+            conditions.append("symbol = ?")
+            params.append(symbol)
+            
+        where_clause = " WHERE " + " AND ".join(conditions) if conditions else ""
+        
+        # Get total count matching conditions
+        count_query = f"SELECT COUNT(*) as count FROM trades{where_clause}"
+        count_cursor = await self._db.execute(count_query, params)
+        count_row = await count_cursor.fetchone()
+        total_count = count_row["count"] if count_row else 0
+        
+        # Get rows
+        rows_query = f"SELECT * FROM trades{where_clause} ORDER BY id DESC LIMIT ? OFFSET ?"
+        rows_cursor = await self._db.execute(rows_query, params + [limit, offset])
+        rows = await rows_cursor.fetchall()
+        
+        return [dict(row) for row in rows], total_count
+
+    async def log_pnl_snapshot(self, realized_pnl: float, unrealized_pnl: float, total_pnl: float) -> None:
+        """Log a P&L snapshot for charts."""
+        if not self._db:
+            return
+        now = datetime.now(timezone.utc).isoformat()
+        await self._db.execute(
+            """INSERT INTO pnl_history (timestamp, realized_pnl, unrealized_pnl, total_pnl)
+               VALUES (?, ?, ?, ?)""",
+            (now, realized_pnl, unrealized_pnl, total_pnl)
+        )
+        await self._db.commit()
+
+    async def get_pnl_history(self) -> list[dict]:
+        """Get P&L history snapshots, formatted with Unix timestamp seconds."""
+        if not self._db:
+            return []
+        cursor = await self._db.execute(
+            "SELECT timestamp, realized_pnl, unrealized_pnl, total_pnl FROM pnl_history ORDER BY id ASC"
+        )
+        rows = await cursor.fetchall()
+        result = []
+        for row in rows:
+            try:
+                dt = datetime.fromisoformat(row["timestamp"])
+                time_secs = int(dt.timestamp())
+            except Exception:
+                time_secs = 0
+            result.append({
+                "time": time_secs,
+                "realized_pnl": row["realized_pnl"],
+                "unrealized_pnl": row["unrealized_pnl"],
+                "total_pnl": row["total_pnl"],
+                "value": row["total_pnl"]  # Direct lightweight-charts binding value
+            })
+        return result
+
+    async def bootstrap_pnl_history_if_empty(self) -> None:
+        """Pre-populate pnl_history from trades if it's empty."""
+        if not self._db:
+            return
+        
+        # Check if pnl_history is empty
+        cursor = await self._db.execute("SELECT COUNT(*) as count FROM pnl_history")
+        row = await cursor.fetchone()
+        if row and row["count"] > 0:
+            return # already has history
+            
+        # Get all trades sorted by id ASC
+        trades_cursor = await self._db.execute(
+            "SELECT timestamp, realized_pnl, commission FROM trades ORDER BY id ASC"
+        )
+        trades = await trades_cursor.fetchall()
+        if not trades:
+            # If no trades, insert a starting 0.0 point
+            now = datetime.now(timezone.utc).isoformat()
+            await self._db.execute(
+                "INSERT INTO pnl_history (timestamp, realized_pnl, unrealized_pnl, total_pnl) VALUES (?, 0.0, 0.0, 0.0)",
+                (now,)
+            )
+            await self._db.commit()
+            return
+            
+        cumulative_pnl = 0.0
+        snapshots = []
+        for t in trades:
+            pnl = t["realized_pnl"] or 0.0
+            comm = t["commission"] or 0.0
+            cumulative_pnl += (pnl - comm)
+            snapshots.append((t["timestamp"], cumulative_pnl, 0.0, cumulative_pnl))
+            
+        # Insert them
+        await self._db.executemany(
+            "INSERT INTO pnl_history (timestamp, realized_pnl, unrealized_pnl, total_pnl) VALUES (?, ?, ?, ?)",
+            snapshots
+        )
+        await self._db.commit()
+        logger.info(f"Bootstrapped {len(snapshots)} PnL history points from trades database.")
+
     async def get_daily_pnl(self, days: int = 30) -> list[dict]:
         """Get daily PnL for the last N days."""
         cursor = await self._db.execute(
@@ -319,3 +446,22 @@ class Database:
             "loss_count": loss_count,
             "win_rate": round(win_rate, 2),
         }
+
+    async def reset_database(self) -> None:
+        """Clear all trades, orders, daily P&L, pnl_history and strategy config tables."""
+        if not self._db:
+            return
+        await self._db.execute("DELETE FROM trades")
+        await self._db.execute("DELETE FROM orders")
+        await self._db.execute("DELETE FROM daily_pnl")
+        await self._db.execute("DELETE FROM pnl_history")
+        await self._db.execute("DELETE FROM strategy_config")
+        await self._db.commit()
+
+        # Re-populate default strategy configs
+        for strat in ["EMA_RSI_TREND", "BB_RSI_REVERSION", "SUPERTREND_MACD"]:
+            await self._db.execute(
+                "INSERT OR IGNORE INTO strategy_config (strategy, allocation, enabled) VALUES (?, 10.0, 0)",
+                (strat,),
+            )
+        await self._db.commit()

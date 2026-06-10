@@ -4,14 +4,12 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any
 from config import settings
 from database.db import Database
 from exchange.client import BinanceClient
 from trading.order_manager import OrderManager
 from trading.position_tracker import PositionTracker
 from trading.indicators import ema, rsi, bollinger_bands, supertrend, macd
-from server.app import broadcaster
 
 logger = logging.getLogger("bot.strategies")
 
@@ -158,7 +156,7 @@ class BaseStrategy:
                 logger.error(f"[{self.display_name}] Order failed: {result.get('msg')}")
             else:
                 logger.info(f"[{self.display_name}] Automated order placed successfully: {result.get('orderId')}")
-        except Exception as e:
+        except Exception:
             logger.exception(f"[{self.display_name}] Failed to place automated trade")
 
 

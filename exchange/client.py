@@ -296,7 +296,7 @@ class BinanceClient:
         position_side: str = "BOTH",
     ) -> dict[str, Any]:
         """Place a new order (standard or conditional algo order)."""
-        is_algo = order_type in ["STOP_MARKET", "TAKE_PROFIT_MARKET", "STOP", "TAKE_PROFIT", "TRAILING_STOP_MARKET"]
+        is_algo = order_type in ["TRAILING_STOP_MARKET"]
         
         if is_algo:
             # Route to /fapi/v1/algoOrder

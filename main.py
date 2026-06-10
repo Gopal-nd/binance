@@ -67,6 +67,33 @@ async def on_mark_price(data: dict) -> None:
     position_tracker.update_mark_price(symbol, price)
     client.set_cached_price(symbol, price)
     
+    # Local SL/TP failsafe monitoring: emergency exit if price crossed thresholds
+    for pos in list(position_tracker.get_open_positions()):
+        if pos.symbol != symbol or pos.exit_in_progress:
+            continue
+            
+        hit_sl = False
+        hit_tp = False
+        
+        if pos.side == "LONG":
+            if pos.stop_loss > 0 and price <= pos.stop_loss:
+                hit_sl = True
+            elif pos.take_profit > 0 and price >= pos.take_profit:
+                hit_tp = True
+        elif pos.side == "SHORT":
+            if pos.stop_loss > 0 and price >= pos.stop_loss:
+                hit_sl = True
+            elif pos.take_profit > 0 and price <= pos.take_profit:
+                hit_tp = True
+                
+        if hit_sl or hit_tp:
+            reason = "Stop Loss" if hit_sl else "Take Profit"
+            logger.critical(
+                f"🚨 Local monitoring triggered for {pos.symbol}: price={price:.4f} crossed {reason} (SL={pos.stop_loss:.4f}, TP={pos.take_profit:.4f}). Executing emergency exit!"
+            )
+            # Spawn asynchronous task to close the position immediately
+            asyncio.create_task(order_manager.close_position(pos.symbol))
+            
     # Broadcast to SSE clients
     await broadcaster.broadcast("price_update", {
         "symbol": symbol,
@@ -129,13 +156,17 @@ async def on_order_trade_update(data: dict) -> None:
     elif client_order_id.startswith("sup_"):
         strategy = 'SUPERTREND_MACD'
 
+    # Determine if it's an exit order (reduce-only flag or non-zero realized pnl)
+    is_reduce_only = o.get("R", False)
+    is_exit = is_reduce_only or pnl != 0
+
     # If this order is an exit/manual close/SL/TP but the position belongs to a strategy,
     # attribute the exit order & trade to that strategy
-    if strategy == 'manual' and pos_strategy != 'manual':
+    if is_exit and strategy == 'manual' and pos_strategy != 'manual':
         strategy = pos_strategy
 
-    # If the order successfully filled, bind the strategy to the position
-    if status == "FILLED" and pos and strategy != 'manual':
+    # If the order successfully filled, bind the strategy to the position (for entry orders)
+    if status == "FILLED" and pos and not is_exit:
         pos.strategy = strategy
 
     # Log order to DB
@@ -171,16 +202,45 @@ async def on_order_trade_update(data: dict) -> None:
         if pnl != 0:
             risk_manager.record_pnl(pnl)
 
+        # Proactively update strategy performance stats in memory
+        try:
+            await strategy_manager.update_all_metrics()
+            logger.info("Real-time strategy performance metrics updated.")
+        except Exception as metric_err:
+            logger.error(f"Failed to update strategy metrics: {metric_err}")
+
+        # Take immediate P&L snapshot on trade fill to update chart instantly
+        try:
+            total_pnl_summary = await database.get_total_pnl()
+            realized_pnl = (total_pnl_summary.get("total_pnl") or 0.0) - (total_pnl_summary.get("total_commission") or 0.0)
+            unrealized_pnl = position_tracker.total_unrealized_pnl
+            total_pnl = realized_pnl + unrealized_pnl
+            await database.log_pnl_snapshot(realized_pnl, unrealized_pnl, total_pnl)
+            
+            # Broadcast update immediately
+            pnl_history = await database.get_pnl_history()
+            await broadcaster.broadcast("pnl_history_update", {
+                "history": pnl_history,
+                "current": {
+                    "realized": realized_pnl,
+                    "unrealized": unrealized_pnl,
+                    "total": total_pnl
+                }
+            })
+        except Exception as snap_err:
+            logger.error(f"Failed to record immediate trade PnL snapshot: {snap_err}")
+
         # If the position is now closed, clean up strategy state on position and cancel orders
         if not pos or not pos.is_open:
             if pos:
                 pos.strategy = "manual"
                 pos.stop_loss = 0.0
                 pos.take_profit = 0.0
+                pos.exit_in_progress = False
             position_tracker._pending_sl_tp.pop(symbol, None)
             logger.info(f"Position for {symbol} is closed/empty. Cancelling remaining open orders.")
             asyncio.create_task(client.cancel_all_orders(symbol))
-        elif pos and strategy != 'manual':
+        elif pos and not is_exit:
             # Entry order filled – bind the strategy name to the position
             pos.strategy = strategy
 
@@ -314,6 +374,7 @@ async def lifespan(app: FastAPI):
     # --- Startup ---
     logger.info("Initializing DB and loading configurations...")
     await database.initialize()
+    await database.bootstrap_pnl_history_if_empty()
     
     # Sync time and get exchange metadata
     await client.get_server_time()
@@ -387,7 +448,7 @@ async def lifespan(app: FastAPI):
                     logger.warning(f"Failed to fetch standard open orders for recovery of {pos.symbol}: {e}")
                 
         logger.info(f"Synchronized positions: {len(position_tracker.get_open_positions())} open")
-    except Exception as e:
+    except Exception:
         logger.exception("Failed to load initial position state from REST")
 
     # Initialize Strategy Manager (Fetch past klines for technical indicators)
@@ -439,6 +500,37 @@ async def lifespan(app: FastAPI):
             except Exception as e:
                 logger.error(f"Listen key keepalive failed: {e}")
 
+    # Start PnL historical sampling loop (every 5 minutes)
+    async def pnl_sampling_loop():
+        # Let startup processes stabilize first
+        await asyncio.sleep(5)
+        while True:
+            try:
+                total_pnl_summary = await database.get_total_pnl()
+                realized_pnl = (total_pnl_summary.get("total_pnl") or 0.0) - (total_pnl_summary.get("total_commission") or 0.0)
+                unrealized_pnl = position_tracker.total_unrealized_pnl
+                total_pnl = realized_pnl + unrealized_pnl
+                await database.log_pnl_snapshot(realized_pnl, unrealized_pnl, total_pnl)
+                
+                # Broadcast updated P&L history to clients
+                pnl_history = await database.get_pnl_history()
+                await broadcaster.broadcast("pnl_history_update", {
+                    "history": pnl_history,
+                    "current": {
+                        "realized": realized_pnl,
+                        "unrealized": unrealized_pnl,
+                        "total": total_pnl
+                    }
+                })
+                logger.info(f"PnL Snapshot recorded: Realized={realized_pnl:.4f}, Unrealized={unrealized_pnl:.4f}, Total={total_pnl:.4f}")
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                logger.error(f"Error in pnl_sampling_loop: {e}")
+            await asyncio.sleep(300) # every 5 minutes
+
+    pnl_sampling_task = asyncio.create_task(pnl_sampling_loop())
+
     keepalive_task = asyncio.create_task(keepalive_loop())
 
     yield
@@ -446,6 +538,7 @@ async def lifespan(app: FastAPI):
     # --- Shutdown ---
     logger.info("Stopping WebSocket connections...")
     keepalive_task.cancel()
+    pnl_sampling_task.cancel()
     await ws_manager.stop()
     
     # Release listen key

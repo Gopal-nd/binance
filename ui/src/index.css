@@ -1,0 +1,90 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bgPrimary: #0B0E11;
+  --color-bgSecondary: #1E2329;
+  --color-bgTertiary: #2B3139;
+  --color-accentGold: #F0B90B;
+  --color-accentGoldDim: rgba(240, 185, 11, 0.15);
+  --color-binanceGreen: #0ECB81;
+  --color-binanceRed: #F6465D;
+  --color-borderLight: rgba(255, 255, 255, 0.06);
+
+  --font-sans: 'Inter', sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+}
+
+/* Custom Tailwind v4 Utilities for Micro-Animations */
+@utility animate-spin-slow {
+  animation: spin 10s linear infinite;
+}
+
+@utility animate-fade-in-down {
+  animation: fadeInDown 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@utility animate-fade-in-right {
+  animation: fadeInRight 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes fadeInDown {
+  from {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fadeInRight {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@layer base {
+  body {
+    @apply bg-bgPrimary text-[#EAECEF] font-sans antialiased min-h-screen selection:bg-accentGoldDim selection:text-accentGold;
+  }
+}
+
+/* Custom Webkit scrollbar for premium dark-theme feel */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0B0E11;
+}
+::-webkit-scrollbar-thumb {
+  background: #2B3139;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #F0B90B;
+}
+
+/* Custom styling for ranges/sliders */
+input[type="range"]::-webkit-slider-runnable-track {
+  background: #2B3139;
+  height: 6px;
+  border-radius: 3px;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  background: #F0B90B;
+  height: 16px;
+  width: 16px;
+  border-radius: 50%;
+  margin-top: -5px;
+  cursor: pointer;
+  box-shadow: 0 0 10px rgba(240, 185, 11, 0.5);
+}

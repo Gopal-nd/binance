@@ -18,13 +18,14 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, StreamingResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 logger = logging.getLogger("bot.server")
 
 STATIC_DIR = Path(__file__).parent / "static"
+UI_DIST_DIR = Path(__file__).parents[1] / "ui" / "dist"
 
 
 # ─── Request Models ──────────────────────────────────────────────────────
@@ -97,28 +98,10 @@ def create_app(
 
     app = FastAPI(title="Binance Futures Bot", version="1.0.0")
 
-    # Serve static files
-    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
-
-    # ─── Dashboard ───────────────────────────────────────────────────
-
-    @app.get("/", response_class=HTMLResponse)
-    async def dashboard():
-        """Serve the dashboard."""
-        index_path = STATIC_DIR / "index.html"
-        return HTMLResponse(content=index_path.read_text())
-
-    @app.get("/calculator", response_class=HTMLResponse)
-    async def calculator():
-        """Serve the calculator page."""
-        calc_path = STATIC_DIR / "calculator.html"
-        return HTMLResponse(content=calc_path.read_text())
-
-    @app.get("/bots", response_class=HTMLResponse)
-    async def bots_page():
-        """Serve the strategy bots page."""
-        bots_path = STATIC_DIR / "bots.html"
-        return HTMLResponse(content=bots_path.read_text())
+    # Ensure UI dist assets directory exists to prevent FastAPI mount crash
+    assets_dir = UI_DIST_DIR / "assets"
+    assets_dir.mkdir(parents=True, exist_ok=True)
+    app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
 
     # ─── Strategy Bots API Endpoints ─────────────────────────────────
 
@@ -151,12 +134,20 @@ def create_app(
         return res
 
     @app.get("/api/bots/{name}/trades")
-    async def get_bot_trades(name: str, symbol: str | None = None, limit: int = 50):
-        """Get trade logs for a specific strategy bot."""
-        trades = await database.get_trades_by_strategy(name, limit)
-        if symbol and symbol.upper() != "ALL":
-            trades = [t for t in trades if t["symbol"] == symbol]
-        return {"trades": trades}
+    async def get_bot_trades(
+        name: str,
+        symbol: str | None = None,
+        page: int = 1,
+        limit: int = 50
+    ):
+        """Get trade logs for a specific strategy bot (paginated)."""
+        trades, total = await database.get_paginated_trades(
+            strategy=name,
+            symbol=symbol,
+            page=page,
+            limit=limit
+        )
+        return {"trades": trades, "total": total, "page": page, "limit": limit}
 
     # ─── Account Endpoints ───────────────────────────────────────────
 
@@ -341,6 +332,44 @@ def create_app(
         await broadcaster.broadcast("kill_switch_deactivated", {"status": "deactivated"})
         return {"status": "deactivated"}
 
+    @app.post("/api/reset")
+    async def reset_project():
+        """Reset the project to initial state: exit all trades, clear database, and reset strategy metrics."""
+        try:
+            # 1. Stop all strategy bots
+            if strategy_manager:
+                for name, strategy in strategy_manager.strategies.items():
+                    if strategy.enabled:
+                        strategy.enabled = False
+                        await database.save_strategy_config(name, strategy.allocation, False)
+            
+            # 2. Close positions and cancel orders via Kill Switch
+            kill_result = await order_manager.execute_kill_switch()
+            
+            # 3. Deactivate risk kill switch block to allow fresh trading
+            risk_manager.deactivate_kill_switch()
+            
+            # 4. Truncate/reset database logs (trades, orders, daily_pnl)
+            await database.reset_database()
+            
+            # 5. Reset strategy metrics in memory
+            if strategy_manager:
+                await strategy_manager.update_all_metrics()
+                
+            # 6. Broadcast updates
+            await broadcaster.broadcast("kill_switch_deactivated", {"status": "deactivated"})
+            await broadcaster.broadcast("positions_update", [])
+            await broadcaster.broadcast("order_update", {})
+            
+            return {
+                "success": True,
+                "msg": "Project reset successfully. All trades exited, configs default-initialized, and databases cleared.",
+                "kill_switch_result": kill_result
+            }
+        except Exception as e:
+            logger.exception("Reset failed")
+            raise HTTPException(status_code=500, detail=f"Reset failed: {str(e)}")
+
     # ─── Risk ────────────────────────────────────────────────────────
 
     @app.get("/api/risk")
@@ -375,10 +404,26 @@ def create_app(
     # ─── Trade History & PnL ─────────────────────────────────────────
 
     @app.get("/api/trades")
-    async def get_trade_history(limit: int = 50):
-        """Get trade history from database."""
-        trades = await database.get_recent_trades(limit)
-        return {"trades": trades}
+    async def get_trade_history(
+        strategy: str | None = None,
+        symbol: str | None = None,
+        page: int = 1,
+        limit: int = 50
+    ):
+        """Get trade history from database (paginated)."""
+        trades, total = await database.get_paginated_trades(
+            strategy=strategy,
+            symbol=symbol,
+            page=page,
+            limit=limit
+        )
+        return {"trades": trades, "total": total, "page": page, "limit": limit}
+
+    @app.get("/api/pnl/history")
+    async def get_pnl_history():
+        """Get historical P&L points for the chart."""
+        history = await database.get_pnl_history()
+        return {"history": history}
 
     @app.get("/api/pnl")
     async def get_pnl():
@@ -440,7 +485,7 @@ def create_app(
                         yield f"data: {payload}\n\n"
                     except asyncio.TimeoutError:
                         # Send keepalive
-                        yield f": keepalive\n\n"
+                        yield ": keepalive\n\n"
 
             finally:
                 broadcaster.unsubscribe(queue)
@@ -453,6 +498,36 @@ def create_app(
                 "Connection": "keep-alive",
                 "X-Accel-Buffering": "no",
             },
+        )
+
+    # ─── SPA Fallback ────────────────────────────────────────────────
+
+    @app.get("/{path:path}", response_class=HTMLResponse)
+    async def spa_fallback(request: Request, path: str):
+        """Serve the React SPA index.html for all non-API GET requests."""
+        # Avoid catching API paths
+        if path.startswith("api/") or path.startswith("stream"):
+            raise HTTPException(status_code=404, detail="Not Found")
+
+        file_path = UI_DIST_DIR / path
+        if file_path.exists() and file_path.is_file():
+            return FileResponse(file_path)
+
+        index_path = UI_DIST_DIR / "index.html"
+        if index_path.exists():
+            return HTMLResponse(content=index_path.read_text())
+
+        return HTMLResponse(
+            content="""
+            <html>
+                <head><title>UI Not Compiled</title></head>
+                <body style="background-color:#0B0E11; color:#EAECEF; font-family:sans-serif; text-align:center; padding-top:100px;">
+                    <h1>Vite React SPA is not built yet</h1>
+                    <p>Please run <code>npm run build</code> inside the <code>ui/</code> folder.</p>
+                </body>
+            </html>
+            """,
+            status_code=503
         )
 
     # ─── Helpers ─────────────────────────────────────────────────────

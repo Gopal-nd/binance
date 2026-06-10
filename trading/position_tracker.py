@@ -7,8 +7,7 @@ Updated via WebSocket user data events and REST polling.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import dataclass
 
 logger = logging.getLogger("bot.positions")
 
@@ -31,6 +30,7 @@ class Position:
     strategy: str = "manual"  # Track which strategy owns this position
     stop_loss: float = 0.0
     take_profit: float = 0.0
+    exit_in_progress: bool = False  # Track if exit order has been submitted
 
     @property
     def is_open(self) -> bool:
@@ -136,9 +136,6 @@ class PositionTracker:
                     if pos.take_profit == 0.0:
                         pos.take_profit = pending_tp
             else:
-                pos.strategy = "manual"  # Reset strategy when position is closed
-                pos.stop_loss = 0.0
-                pos.take_profit = 0.0
                 self._pending_sl_tp.pop(symbol, None)  # Clear pending if position closed
             self._positions[symbol] = pos
 
