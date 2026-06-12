@@ -19,10 +19,10 @@ if ! command -v sshpass &> /dev/null
 then
     echo "Warning: 'sshpass' is not installed. You will be prompted for the password."
     echo "To automate this, run: sudo apt install sshpass"
-    SSH_CMD="ssh"
+    SSH_CMD="ssh -T"
     SCP_CMD="scp"
 else
-    SSH_CMD="sshpass -p $PASSWORD ssh -o StrictHostKeyChecking=no"
+    SSH_CMD="sshpass -p $PASSWORD ssh -o StrictHostKeyChecking=no -T"
     SCP_CMD="sshpass -p $PASSWORD scp -O -o StrictHostKeyChecking=no"
 fi
 
@@ -46,10 +46,14 @@ echo "Transferring packaged code to server..."
 $SCP_CMD /tmp/binance_deploy.tar.gz $SERVER:$APP_DIR/binance_deploy.tar.gz
 rm /tmp/binance_deploy.tar.gz
 
-# Remote execution
-echo "Executing remote installation and process startup..."
-$SSH_CMD $SERVER << EOF
+# Remote execution via temporary remote setup script
+echo "Creating remote setup script..."
+cat << 'EOF' > /tmp/remote_setup.sh
+#!/bin/bash
 set -e
+
+APP_DIR="/root/binance"
+PORT=4000
 
 echo "Extracting code in $APP_DIR..."
 cd $APP_DIR
@@ -67,14 +71,14 @@ if ! command -v uv &> /dev/null; then
     echo "Installing uv package manager..."
     curl -LsSf https://astral.sh/uv/install.sh | sh
     # Add uv to PATH for this execution
-    export PATH="\$HOME/.local/bin:\$PATH"
+    export PATH="$HOME/.local/bin:$PATH"
 else
     # Update uv to latest version
     uv self update || true
 fi
 
 # Set PATH for uv
-export PATH="\$HOME/.local/bin:\$PATH"
+export PATH="$HOME/.local/bin:$PATH"
 
 # Create virtual environment and install dependencies
 echo "Installing project dependencies using uv..."
@@ -118,6 +122,13 @@ pm2 start main.py --name "binance-bot" --interpreter .venv/bin/python
 
 pm2 save
 EOF
+
+echo "Transferring setup script..."
+$SCP_CMD /tmp/remote_setup.sh $SERVER:$APP_DIR/remote_setup.sh
+rm /tmp/remote_setup.sh
+
+echo "Executing remote installation and process startup..."
+$SSH_CMD $SERVER "bash $APP_DIR/remote_setup.sh && rm $APP_DIR/remote_setup.sh"
 
 echo "======================================================================"
 echo "🎉 Deployment Complete!"
